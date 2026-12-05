@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cek Bocor: cari API key dan password yang bocor di proyekmu</title>
+<meta name="description" content="Tarik folder proyekmu ke browser untuk mencari API key, token, password, private key, dan file .env yang ikut terbawa sebelum di-upload ke GitHub. Semua dicek di perangkatmu, tidak ada file yang dikirim.">
+<meta name="theme-color" content="#0F1B33">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F1B33'/%3E%3Cpath d='M16 6c4 6 7 9.5 7 13a7 7 0 0 1-14 0c0-3.5 3-7 7-13z' fill='%23FF6B5E'/%3E%3C/svg%3E">
+<style>
+/* Cek Bocor
+   A calm workbench: plain paper, one deep ink colour, monospace only where the content is code.
+   Severity is the only thing allowed to shout: red for leaks, amber for things to check. */
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --ink:#0F1B33; --ink2:#4B5672; --paper:#F5F7FA; --card:#FFFFFF; --line:#DCE1EA; --hover:#EBEFF6;
+  --danger:#B8232B; --danger-soft:#FDE8E9; --warn:#9A5500; --warn-soft:#FFF2DD; --ok:#0F7A55; --ok-soft:#DDF3EA;
+  --drop:#FF6B5E;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono","Noto Sans Mono",monospace;
+}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 var(--sans)}
+a{color:inherit}
+button,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 18px}
+.top{display:flex;align-items:center;gap:10px;padding:16px 0 4px;font-weight:800;letter-spacing:-.01em;font-size:1.1rem}
+.top svg{width:26px;height:26px}
+h1{font-size:clamp(2rem,6.5vw,3rem);line-height:1.05;letter-spacing:-.03em;margin:22px 0 12px;max-width:16em}
+.lede{color:var(--ink2);font-size:1.08rem;margin:0 0 20px;max-width:36em}
+
+.drop{border:2px dashed #9AA6BD;border-radius:20px;background:var(--card);padding:28px 20px;text-align:center;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--ink);background:var(--hover)}
+.drop .big{font-size:1.2rem;font-weight:750;margin:6px 0 4px}
+.drop .sub{color:var(--ink2);margin:0 0 16px;font-size:.98rem}
+.drop svg.d{width:44px;height:44px;color:var(--drop)}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.primary,.ghost,.link{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:999px;font-weight:700;cursor:pointer;line-height:1.2;text-decoration:none}
+.primary{background:var(--ink);color:#fff;border:2px solid var(--ink)}
+.primary:hover{background:#22325A}
+.ghost{background:var(--card);border:2px solid var(--ink)}
+.ghost:hover{background:var(--hover)}
+.link{background:none;border:0;padding:0 8px;text-decoration:underline;text-underline-offset:3px;color:var(--ink2);min-height:44px}
+.link:hover{color:var(--ink)}
+.private{display:flex;gap:8px;align-items:flex-start;margin:14px 2px 0;color:var(--ink2);font-size:.95rem}
+.private svg{width:20px;height:20px;flex:none;margin-top:2px;color:var(--ok)}
+.paste{margin-top:14px;display:none}
+.paste.open{display:block}
+.paste textarea{width:100%;min-height:150px;border:2px solid var(--line);border-radius:14px;padding:12px;font:14px/1.5 var(--mono);background:var(--card);resize:vertical}
+.paste .row{justify-content:flex-start;margin-top:10px}
+
+.progress{margin-top:22px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.summary{border-radius:20px;padding:20px;margin:26px 0 14px}
+.summary.bad{background:var(--danger-soft)}
+.summary.warn{background:var(--warn-soft)}
+.summary.good{background:var(--ok-soft)}
+.summary h2{font-size:clamp(1.6rem,5.5vw,2.2rem);line-height:1.1;letter-spacing:-.02em;margin:0 0 6px}
+.summary.bad h2{color:var(--danger)}
+.summary.warn h2{color:var(--warn)}
+.summary.good h2{color:var(--ok)}
+.summary p{margin:0;color:var(--ink)}
+.summary .row{justify-content:flex-start;margin-top:14px}
+.group{background:var(--card);border-radius:16px;margin:0 0 12px;overflow:hidden;border:1px solid var(--line)}
+.group h3{margin:0;padding:12px 16px;font:600 .95rem/1.4 var(--mono);background:#F0F3F8;border-bottom:1px solid var(--line);word-break:break-all}
+.group ul{list-style:none;margin:0;padding:0}
+.find{padding:12px 16px;border-top:1px solid var(--line)}
+.find:first-child{border-top:0}
+.fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.sev{font-size:.78rem;font-weight:800;padding:2px 9px;border-radius:999px;letter-spacing:.01em}
+.sev.bahaya{background:var(--danger);color:#fff}
+.sev.periksa{background:var(--warn);color:#fff}
+.fname{font-weight:700}
+.ln{color:var(--ink2);font-size:.9rem;font-variant-numeric:tabular-nums}
+.val{display:block;margin:8px 0 2px;font:14px/1.5 var(--mono);background:#F4F5F9;border-radius:8px;padding:6px 10px;word-break:break-all}
+.find details{margin-top:6px}
+.find summary{cursor:pointer;color:var(--ink2);font-size:.95rem;min-height:32px;display:flex;align-items:center}
+.find details p{margin:4px 0 0;font-size:.97rem}
+.next{background:var(--card);border-radius:16px;padding:16px 18px;margin:18px 0 0;border:1px solid var(--line)}
+.next h2{font-size:1.15rem;margin:0 0 8px}
+.next ol{margin:0;padding-left:1.3em}
+.next li{margin:0 0 8px}
+.skips{color:var(--ink2);font-size:.92rem;margin:12px 2px 0}
+
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:14px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;width:max-content;max-width:calc(100% - 32px);text-align:center}
+#toast.show{opacity:1}
+footer{color:var(--ink2);font-size:.9rem;padding:28px 0 calc(34px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);margin-top:34px}
+footer p{margin:0 0 6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F1B33"/><path d="M16 6c4 6 7 9.5 7 13a7 7 0 0 1-14 0c0-3.5 3-7 7-13z" fill="#FF6B5E"/></svg>Cek Bocor</header>
+  <main id="main">
+    <h1>Cek kunci yang bocor sebelum kodemu di-upload.</h1>
+    <p class="lede">Cek Bocor mencari API key, token, password, private key, dan file .env yang ikut terbawa di proyekmu. Satu kunci yang bocor ke GitHub bisa dipakai orang lain dan tagihannya jatuh ke kamu.</p>
+
+    <div class="drop" id="drop">
+      <svg class="d" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c3.3 4.8 6 8 6 11.2a6 6 0 0 1-12 0c0-3.2 2.7-6.4 6-11.2z"/></svg>
+      <p class="big">Tarik folder proyekmu ke sini</p>
+      <p class="sub">atau pilih lewat tombol. Folder seperti node_modules dan .git dilewati otomatis.</p>
+      <div class="row">
+        <button class="primary" type="button" id="btnDir">Pilih folder</button>
+        <button class="ghost" type="button" id="btnFiles">Pilih file</button>
+      </div>
+      <div class="row">
+        <button class="link" type="button" id="btnPaste" aria-expanded="false" aria-controls="paste">Tempel kode</button>
+        <button class="link" type="button" id="btnSample">Coba dengan proyek contoh</button>
+      </div>
+      <input type="file" id="pickDir" webkitdirectory multiple hidden>
+      <input type="file" id="pickFiles" multiple hidden>
+    </div>
+    <div class="paste" id="paste">
+      <label class="sr" for="pasteText">Kode atau teks yang mau dicek</label>
+      <textarea id="pasteText" spellcheck="false" placeholder="Tempel isi file, config, atau potongan kode di sini"></textarea>
+      <div class="row"><button class="primary" type="button" id="btnScanPaste">Periksa teks ini</button></div>
+    </div>
+    <p class="private"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Semua dicek di browser kamu. Tidak ada file yang dikirim ke mana pun, dan kunci yang ditemukan hanya ditampilkan sebagian.</p>
+
+    <div id="out" aria-live="polite"></div>
+  </main>
+  <footer>
+    <p>Hasil "tidak ditemukan" bukan jaminan aman: Cek Bocor hanya mengenali pola kunci yang umum.</p>
+    <p>Dibuat oleh Fin, gratis dan open source. <a href="https://github.com/ripvnzz/cek-bocor">Lihat kodenya atau usulkan pola baru di GitHub</a>.</p>
+  </footer>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* ---------- rules ----------
+   sev "bahaya": almost certainly a real secret. sev "periksa": worth a look, may be harmless.
+   show(m) returns what is displayed; every displayed secret goes through mask(). */
+const mask = s => s.length <= 8 ? "•".repeat(s.length) : s.slice(0, 4) + "•".repeat(Math.min(14, s.length - 7)) + s.slice(-3);
+const keepThenMask = (s, n) => s.slice(0, n) + mask(s.slice(n));
+const ROTATE = "Buat kunci baru di dashboard penyedianya, matikan yang lama, lalu simpan kunci di environment variable, bukan di kode.";
+const RULES = [
+ { id:"private-key", name:"Private key", sev:"bahaya", re:/-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, show:m => m[0],
+   fix:"Private key tidak boleh ikut di proyek. Hapus filenya dari proyek, buat pasangan kunci baru, dan cabut kunci lama di server atau layanan yang memakainya." },
+ { id:"anthropic", name:"Anthropic API key", sev:"bahaya", re:/sk-ant-[a-z]+\d*-[A-Za-z0-9_-]{20,}/g, fix:ROTATE },
+ { id:"openai", name:"OpenAI API key", sev:"bahaya", re:/\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g, fix:ROTATE },
+ { id:"google", name:"Google API key (Gemini, Maps, Firebase, dll.)", sev:"bahaya", re:/AIza[0-9A-Za-z_-]{35}/g,
+   fix:"Kalau ini kunci Firebase untuk aplikasi web, kunci itu memang terlihat publik, tapi pastikan Security Rules dan pembatasan kuncinya aktif. Untuk kunci lain seperti Gemini: " + ROTATE },
+ { id:"aws-id", name:"AWS access key", sev:"bahaya", re:/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, fix:ROTATE },
+ { id:"aws-secret", name:"AWS secret key", sev:"bahaya", re:/aws_?secret_?access_?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})/gi, group:1, fix:ROTATE },
+ { id:"github", name:"GitHub token", sev:"bahaya", re:/\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/g, fix:"Cabut token ini di GitHub (Settings, Developer settings), lalu buat token baru dengan izin sekecil mungkin." },
+ { id:"slack", name:"Slack token", sev:"bahaya", re:/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, fix:ROTATE },
+ { id:"slack-hook", name:"Slack webhook", sev:"bahaya", re:/https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]{20,}/g, show:m => keepThenMask(m[0], 34),
+   fix:"Siapa pun yang punya URL ini bisa mengirim pesan ke channel-mu. Hapus webhook ini di pengaturan Slack dan buat yang baru." },
+ { id:"discord-hook", name:"Discord webhook", sev:"bahaya", re:/https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{20,}/g, show:m => keepThenMask(m[0], 33),
+   fix:"Siapa pun yang punya URL ini bisa mengirim pesan ke server Discord-mu. Hapus webhook ini di Server Settings, Integrations, lalu buat yang baru." },
+ { id:"discord-bot", name:"Discord bot token", sev:"bahaya", re:/\b[MNO][A-Za-z\d_-]{23,27}\.[A-Za-z\d_-]{6}\.[A-Za-z\d_-]{27,40}\b/g,
+   fix:"Dengan token ini orang lain bisa mengendalikan bot-mu. Reset token di Discord Developer Portal." },
+ { id:"telegram", name:"Telegram bot token", sev:"bahaya", re:/\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g, fix:"Minta token baru lewat @BotFather (perintah /revoke), lalu simpan di environment variable." },
+ { id:"stripe", name:"Stripe secret key", sev:"bahaya", re:/\b(?:sk|rk)_live_[0-9a-zA-Z]{20,}\b/g, fix:ROTATE },
+ { id:"midtrans", name:"Midtrans server key", sev:"bahaya", re:/\b(?:SB-)?Mid-server-[A-Za-z0-9_-]{16,}\b/g, fix:"Server key Midtrans harus hanya ada di server. " + ROTATE },
+ { id:"xendit", name:"Xendit secret key", sev:"bahaya", re:/\bxnd_(?:production|development)_[A-Za-z0-9]{30,}\b/g, fix:"Secret key Xendit harus hanya ada di server. " + ROTATE },
+ { id:"huggingface", name:"Hugging Face token", sev:"bahaya", re:/\bhf_[A-Za-z0-9]{30,}\b/g, fix:ROTATE },
+ { id:"sendgrid", name:"SendGrid API key", sev:"bahaya", re:/\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, fix:ROTATE },
+ { id:"npm", name:"npm token", sev:"bahaya", re:/\bnpm_[A-Za-z0-9]{36}\b/g, fix:"Cabut token ini di pengaturan akun npm, lalu buat token baru." },
+ { id:"db-url", name:"Password di alamat database", sev:"bahaya", re:/\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql):\/\/([^\s:@\/'"]+):([^\s@\/'"]+)@[^\s'"<>]+/gi,
+   show:m => m[0].replace(":" + m[2] + "@", ":" + mask(m[2]) + "@"), soft:m => isPlaceholder(m[2]),
+   fix:"Ganti password database-nya, lalu taruh alamat lengkapnya di environment variable." }
+];
+const LOOSE = [
+ { id:"jwt", name:"Token JWT", sev:"periksa", re:/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+   fix:"Bisa jadi token login atau kunci Supabase. Kunci \"anon\" Supabase memang boleh publik, tapi \"service_role\" dan token login harus rahasia." },
+ { id:"generic", name:"Password atau secret yang ditulis langsung", sev:"periksa",
+   re:/\b[\w-]*?(?:password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[\w-]*["']?\s*(?:=>|:=|[:=])\s*["']([^"'\s]{8,})["']/gi, group:1,
+   fix:"Jangan menulis password atau kunci langsung di kode. Pindahkan ke environment variable, dan kalau ini kunci asli yang pernah di-upload, ganti kuncinya." }
+];
+const ENV_RULE = { id:"env-value", name:"Nilai rahasia di file .env", sev:"bahaya",
+  fix:"File .env berisi rahasia dan tidak boleh ikut di-upload. Tambahkan .env ke .gitignore, dan kalau file ini pernah ter-upload, ganti semua kunci di dalamnya." };
+const PLACEHOLDER = /^(?:x{3,}|\*{3,}|\.{3,}|<.*>|\$\{.*\}|\{\{.*\}\}|%.*%|your[_-]|my[_-]|example|changeme|change[_-]?me|placeholder|dummy|sample|test|todo|replace|insert|enter|none|null|undefined|password|passwd|secret|pass|root|admin|user)/i;
+const isPlaceholder = v => { const s = String(v).replace(/^["']|["']$/g, ""); return !s || PLACEHOLDER.test(s) || /^process\.env|^os\.environ|^import\.meta\.env|getenv/i.test(s) || /^(.)\1+$/.test(s); };
+
+/* ---------- scanning ---------- */
+const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "vendor", "Pods", ".gradle", ".idea", ".next", ".nuxt", ".cache"]);
+const BINARY_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|icns|svgz|pdf|zip|gz|tgz|bz2|xz|7z|rar|jar|war|apk|aab|ipa|exe|dll|so|dylib|bin|class|pyc|o|a|wasm|mp3|mp4|m4a|wav|ogg|webm|mov|avi|mkv|woff2?|ttf|otf|eot|psd|ai|sketch|fig|xcf|db|sqlite3?|heic)$/i;
+const MAX_SIZE = 2 * 1024 * 1024;
+let R = null;
+
+function newRun() { return { findings: [], files: 0, skipped: { folders: 0, binary: 0, large: 0 }, gitignores: [], envFiles: [] }; }
+function add(run, rule, path, line, shown, sevOverride) {
+  run.findings.push({ id: rule.id, name: rule.name, sev: sevOverride || rule.sev, fix: rule.fix, path, line, shown });
+}
+function scanText(run, text, path) {
+  const isEnv = /(^|\/)\.env(\.[\w.-]+)?$/i.test(path) && !/\.(example|sample|template|dist|defaults)$/i.test(path);
+  if (/(^|\/)\.gitignore$/.test(path)) run.gitignores.push({ path, text });
+  if (isEnv) run.envFiles.push(path);
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], spans = [];
+    if (line.length < 8) continue;
+    for (const r of RULES) {
+      r.re.lastIndex = 0;
+      for (const m of line.matchAll(r.re)) {
+        spans.push([m.index, m.index + m[0].length]);
+        const secret = r.group ? m[r.group] : m[0];
+        add(run, r, path, i + 1, r.show ? r.show(m) : mask(secret), r.soft && r.soft(m) ? "periksa" : null);
+      }
+    }
+    const overlaps = (a, b) => spans.some(([s, e]) => a < e && b > s);
+    for (const r of LOOSE) {
+      r.re.lastIndex = 0;
+      for (const m of line.matchAll(r.re)) {
+        const val = r.group ? m[r.group] : m[0], start = m.index + m[0].lastIndexOf(val);
+        if (overlaps(start, start + val.length) || isPlaceholder(val)) continue;
+        spans.push([start, start + val.length]);
+        add(run, r, path, i + 1, r.group ? m[0].slice(0, m[0].lastIndexOf(val)) + mask(val) + m[0].slice(m[0].lastIndexOf(val) + val.length) : mask(val));
+      }
+    }
+    if (isEnv) {
+      const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+      if (m && !spans.length) {
+        const name = m[1], val = m[2].replace(/^["']|["']$/g, "");
+        if (/(KEY|SECRET|TOKEN|PASSWORD|PASSWD|PASS|PWD|CREDENTIAL|PRIVATE|WEBHOOK|DSN|DATABASE_URL)/i.test(name) && val.length >= 6 && !isPlaceholder(val))
+          add(run, ENV_RULE, path, i + 1, name + "=" + mask(val));
+      }
+    }
+  }
+}
+function finishChecks(run) {
+  if (!run.envFiles.length) return;
+  const ignored = run.gitignores.some(g => g.text.split(/\r?\n/).some(l => /^\s*\/?\*?\.env(\*|\.\*)?\s*$/.test(l) || /^\s*\/?\.env\b/.test(l)));
+  if (!ignored) {
+    run.findings.push({ id: "gitignore", name: ".env belum ada di .gitignore", sev: "periksa", path: run.gitignores[0] ? run.gitignores[0].path : "(tidak ada .gitignore)", line: 0,
+      shown: run.gitignores[0] ? "Tambahkan baris: .env" : "Buat file .gitignore berisi: .env",
+      fix: "Tanpa ini, file .env bisa ikut ter-upload waktu kamu push ke GitHub. Tambahkan baris .env ke file .gitignore di folder utama proyek." });
+  }
+}
+const skipDir = path => path.split("/").slice(0, -1).some(seg => SKIP_DIRS.has(seg));
+
+async function scanFiles(list) {
+  const run = newRun();
+  const out = $("out");
+  const counted = new Set();
+  out.innerHTML = `<p class="progress" id="prog">Memeriksa…</p>`;
+  for (let i = 0; i < list.length; i++) {
+    const { file, path } = list[i];
+    if (skipDir(path)) { const top = path.split("/").find(s => SKIP_DIRS.has(s)); if (!counted.has(top)) { counted.add(top); run.skipped.folders++; } continue; }
+    if (BINARY_EXT.test(path)) { run.skipped.binary++; continue; }
+    if (file.size > MAX_SIZE) { run.skipped.large++; continue; }
+    try {
+      const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+      if (head.includes(0)) { run.skipped.binary++; continue; }
+      scanText(run, await file.text(), path);
+      run.files++;
+    } catch (e) { run.skipped.binary++; }
+    if (i % 25 === 0) { $("prog").textContent = `Memeriksa ${i + 1} dari ${list.length} file…`; await new Promise(r => setTimeout(r)); }
+  }
+  finishChecks(run);
+  R = run;
+  report(run);
+}
+
+/* ---------- report ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function report(run) {
+  const f = run.findings, danger = f.filter(x => x.sev === "bahaya").length, check = f.length - danger;
+  const kind = danger ? "bad" : check ? "warn" : "good";
+  const head = danger ? `${danger} kebocoran ditemukan` : check ? `${check} hal perlu dicek` : "Tidak ada kunci bocor yang ditemukan";
+  const sub = danger ? `Ada kunci atau password yang terbaca jelas${check ? `, plus ${check} hal lain yang perlu dicek` : ""}. Jangan upload proyek ini sebelum diperbaiki.`
+    : check ? "Tidak ada kunci yang jelas bocor, tapi ada yang sebaiknya kamu lihat sebentar."
+    : "Dari pola yang dikenali Cek Bocor, proyek ini terlihat bersih. Tetap ingat, ini bukan jaminan 100%.";
+  const groups = {};
+  f.slice().sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "bahaya" ? -1 : 1) || a.path.localeCompare(b.path) || a.line - b.line)
+    .forEach(x => (groups[x.path] = groups[x.path] || []).push(x));
+  const sk = run.skipped, skipText = [sk.folders && `${sk.folders} folder seperti node_modules atau .git`, sk.binary && `${sk.binary} file gambar atau biner`, sk.large && `${sk.large} file di atas 2 MB`].filter(Boolean).join(", ");
+  $("out").innerHTML = `
+  <section class="summary ${kind}">
+    <h2>${head}</h2>
+    <p>${sub}</p>
+    <div class="row">
+      ${f.length ? `<button class="primary" type="button" id="btnCopy">Salin laporan</button>` : ""}
+      <button class="ghost" type="button" id="btnAgain">Periksa proyek lain</button>
+    </div>
+  </section>
+  ${Object.entries(groups).map(([path, items]) => `
+  <section class="group"><h3>${esc(path)}</h3><ul>${items.map(x => `
+    <li class="find">
+      <div class="fhead"><span class="sev ${x.sev}">${x.sev === "bahaya" ? "Bahaya" : "Periksa"}</span><span class="fname">${esc(x.name)}</span>${x.line ? `<span class="ln">baris ${x.line}</span>` : ""}</div>
+      <code class="val">${esc(x.shown)}</code>
+      <details><summary>Cara memperbaiki</summary><p>${esc(x.fix)}</p></details>
+    </li>`).join("")}</ul></section>`).join("")}
+  ${f.length ? `<section class="next"><h2>Langkah setelah ini</h2><ol>
+    <li>Anggap setiap kunci berlabel Bahaya sudah bocor. Buat kunci baru di dashboard penyedianya, lalu matikan yang lama.</li>
+    <li>Simpan kunci di environment variable atau secret manager, bukan ditulis di kode.</li>
+    <li>Pastikan .env tercantum di .gitignore.</li>
+    <li>Kalau proyek ini sudah pernah di-push ke GitHub, menghapus kuncinya dari file saja tidak cukup, karena kunci tetap tersimpan di riwayat commit. Ganti kuncinya.</li>
+  </ol></section>` : ""}
+  <p class="skips">Diperiksa ${run.files} file${skipText ? `. Dilewati: ${skipText}` : ""}.</p>`;
+  $("out").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+function reportText(run) {
+  return ["Laporan Cek Bocor", ...run.findings.map(x => `${x.sev === "bahaya" ? "BAHAYA " : "PERIKSA"}  ${x.path}${x.line ? ":" + x.line : ""}  ${x.name}  ${x.shown}`)].join("\n");
+}
+let toastT = 0;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
+
+/* ---------- input: folder drop, pickers, paste, sample ---------- */
+async function filesFromDrop(dt) {
+  const entries = [...dt.items].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files].map(f => ({ file: f, path: f.name }));
+  const out = [];
+  async function walk(entry, prefix) {
+    if (entry.isFile) { const f = await new Promise((res, rej) => entry.file(res, rej)); out.push({ file: f, path: prefix + f.name }); return; }
+    if (!entry.isDirectory) return;
+    if (SKIP_DIRS.has(entry.name)) { out.push({ file: new File([], "_"), path: prefix + entry.name + "/_" }); return; }
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      if (!batch.length) break;
+      for (const e of batch) await walk(e, prefix + entry.name + "/");
+    }
+  }
+  for (const e of entries) await walk(e, "");
+  return out;
+}
+const drop = $("drop");
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
+drop.addEventListener("drop", async e => { e.preventDefault(); const list = await filesFromDrop(e.dataTransfer); if (list.length) scanFiles(list); });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => e.preventDefault());
+$("btnDir").addEventListener("click", () => $("pickDir").click());
+$("btnFiles").addEventListener("click", () => $("pickFiles").click());
+$("pickDir").addEventListener("change", e => { const l = [...e.target.files].map(f => ({ file: f, path: f.webkitRelativePath || f.name })); e.target.value = ""; if (l.length) scanFiles(l); });
+$("pickFiles").addEventListener("change", e => { const l = [...e.target.files].map(f => ({ file: f, path: f.name })); e.target.value = ""; if (l.length) scanFiles(l); });
+$("btnPaste").addEventListener("click", e => { const p = $("paste"), open = !p.classList.contains("open"); p.classList.toggle("open", open); e.currentTarget.setAttribute("aria-expanded", open); if (open) $("pasteText").focus(); });
+$("btnScanPaste").addEventListener("click", () => {
+  const t = $("pasteText").value;
+  if (!t.trim()) { toast("Tempel teksnya dulu"); return; }
+  scanFiles([{ file: new File([t], "teks-tempel.txt", { type: "text/plain" }), path: "teks yang ditempel" }]);
+});
+$("btnSample").addEventListener("click", () => scanFiles(sampleProject()));
+$("out").addEventListener("click", async e => {
+  const b = e.target.closest("button[id]"); if (!b) return;
+  if (b.id === "btnAgain") { $("out").innerHTML = ""; $("main").scrollIntoView({ block: "start" }); $("btnDir").focus({ preventScroll: true }); }
+  if (b.id === "btnCopy" && R) {
+    try { await navigator.clipboard.writeText(reportText(R)); toast("Laporan disalin. Kunci di dalamnya tetap disamarkan."); }
+    catch (err) { toast("Browser ini tidak mengizinkan menyalin otomatis."); }
+  }
+});
+
+/* A made-up project with fake keys, generated at runtime so no real-looking key is stored in this file. */
+function sampleProject() {
+  const pick = (chars, n) => { const a = new Uint32Array(n); crypto.getRandomValues(a); return [...a].map(x => chars[x % chars.length]).join(""); };
+  const AN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", URL64 = AN + "_-", NUM = "0123456789";
+  const files = {
+    "toko-online/README.md": "# Toko Online\nProyek latihan kelas web.\n",
+    "toko-online/.gitignore": "node_modules/\ndist/\n",
+    "toko-online/.env": `APP_NAME=toko-online\nDATABASE_URL=postgres://admin:${pick(AN, 18)}@db.tokoku.example:5432/toko\nMIDTRANS_SERVER_KEY=Mid-server-${pick(URL64, 24)}\nDEBUG=true\n`,
+    "toko-online/src/ai.js": `// panggil Claude untuk deskripsi produk\nconst client = new Anthropic({ apiKey: "${"sk-" + "ant-" + "api03-" + pick(URL64, 93)}AA" });\n`,
+    "toko-online/src/firebase.js": `export const firebaseConfig = {\n  apiKey: "${"AI" + "za" + pick(URL64, 35)}",\n  projectId: "tokoku-demo"\n};\n`,
+    "toko-online/bot/notif.py": `TOKEN = "${pick(NUM, 10)}:${"AA" + pick(URL64, 33)}"\nDISCORD = "${"https://" + "discord.com/api/webhooks/" + pick(NUM, 18) + "/" + pick(URL64, 68)}"\n`,
+    "toko-online/config/app.php": `<?php\nreturn ['db_password' => getenv('DB_PASSWORD'), 'password' => "${pick(AN, 14)}"];\n`,
+    "toko-online/node_modules/lib/index.js": "module.exports = {}\n"
+  };
+  return Object.entries(files).map(([path, text]) => ({ file: new File([text], path.split("/").pop()), path }));
+}
+</script>
+</body>
+</html>
