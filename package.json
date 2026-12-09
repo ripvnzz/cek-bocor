@@ -16,7 +16,7 @@
     "./sarif": "./src/sarif.js"
   },
   "bin": {
-    "cek-bocor": "./bin/cek-bocor.js"
+    "cek-bocor": "bin/cek-bocor.js"
   },
   "files": [
     "bin/",
