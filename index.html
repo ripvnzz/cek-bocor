@@ -159,73 +159,217 @@ footer p{margin:0 0 6px}
   </main>
   <footer>
     <p id="footNote">Hasil "tidak ditemukan" bukan jaminan aman: Cek Bocor hanya mengenali pola kunci yang umum.</p>
-    <p>Dibuat oleh Fin, gratis dan open source. <a href="https://github.com/ripvnzz/cek-bocor">Lihat kodenya atau usulkan pola baru di GitHub</a>.</p>
+    <p>Dibuat oleh Fin, gratis dan open source. <a href="https://github.com/ripvnzz/cek-bocor">Lihat kodenya, CLI, GitHub Action, atau usulkan pola baru di GitHub</a>.</p>
   </footer>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 "use strict";
-/* ---------- rules ----------
+/* === src/version.js === */
+const VERSION = "2.1.0";
+
+/* === src/constants.js === */
+const SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  "vendor",
+  "Pods",
+  ".gradle",
+  ".idea",
+  ".next",
+  ".nuxt",
+  ".cache"
+]);
+
+const BINARY_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|icns|svgz|pdf|zip|gz|tgz|bz2|xz|7z|rar|jar|war|apk|aab|ipa|exe|dll|so|dylib|bin|class|pyc|o|a|wasm|mp3|mp4|m4a|wav|ogg|webm|mov|avi|mkv|woff2?|ttf|otf|eot|psd|ai|sketch|fig|xcf|db|sqlite3?|heic)$/i;
+
+const KEYSTORE_EXT = /\.(p12|pfx|jks|keystore|bks|kdb|p7b|p7c)$/i;
+
+const DER_EXT = /\.(der|cer|crt)$/i;
+
+const MAX_SIZE = 2 * 1024 * 1024;
+
+function skipDir(path, extraSkipDirs) {
+  const segs = String(path).replace(/\\/g, "/").split("/").slice(0, -1);
+  return segs.some(seg => SKIP_DIRS.has(seg) || (extraSkipDirs && extraSkipDirs.has(seg)));
+}
+
+/* === src/leaks.js === */
+/* ---------- leak detection rules ----------
    sev "bahaya": almost certainly a real secret. sev "periksa": worth a look, may be harmless.
    show(m) returns what is displayed; every displayed secret goes through mask(). */
-const mask = s => s.length <= 8 ? "•".repeat(s.length) : s.slice(0, 4) + "•".repeat(Math.min(14, s.length - 7)) + s.slice(-3);
+
+const mask = s =>
+  s.length <= 8
+    ? "•".repeat(s.length)
+    : s.slice(0, 4) + "•".repeat(Math.min(14, s.length - 7)) + s.slice(-3);
+
 const keepThenMask = (s, n) => s.slice(0, n) + mask(s.slice(n));
-const ROTATE = "Buat kunci baru di dashboard penyedianya, matikan yang lama, lalu simpan kunci di environment variable, bukan di kode.";
+
+const ROTATE =
+  "Buat kunci baru di dashboard penyedianya, matikan yang lama, lalu simpan kunci di environment variable, bukan di kode.";
+
 const RULES = [
- { id:"private-key", name:"Private key", sev:"bahaya", re:/-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, show:m => m[0],
-   fix:"Private key tidak boleh ikut di proyek. Hapus filenya dari proyek, buat pasangan kunci baru, dan cabut kunci lama di server atau layanan yang memakainya." },
- { id:"anthropic", name:"Anthropic API key", sev:"bahaya", re:/sk-ant-[a-z]+\d*-[A-Za-z0-9_-]{20,}/g, fix:ROTATE },
- { id:"openai", name:"OpenAI API key", sev:"bahaya", re:/\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g, fix:ROTATE },
- { id:"google", name:"Google API key (Gemini, Maps, Firebase, dll.)", sev:"bahaya", re:/AIza[0-9A-Za-z_-]{35}/g,
-   fix:"Kalau ini kunci Firebase untuk aplikasi web, kunci itu memang terlihat publik, tapi pastikan Security Rules dan pembatasan kuncinya aktif. Untuk kunci lain seperti Gemini: " + ROTATE },
- { id:"aws-id", name:"AWS access key", sev:"bahaya", re:/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, fix:ROTATE },
- { id:"aws-secret", name:"AWS secret key", sev:"bahaya", re:/aws_?secret_?access_?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})/gi, group:1, fix:ROTATE },
- { id:"github", name:"GitHub token", sev:"bahaya", re:/\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/g, fix:"Cabut token ini di GitHub (Settings, Developer settings), lalu buat token baru dengan izin sekecil mungkin." },
- { id:"slack", name:"Slack token", sev:"bahaya", re:/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, fix:ROTATE },
- { id:"slack-hook", name:"Slack webhook", sev:"bahaya", re:/https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]{20,}/g, show:m => keepThenMask(m[0], 34),
-   fix:"Siapa pun yang punya URL ini bisa mengirim pesan ke channel-mu. Hapus webhook ini di pengaturan Slack dan buat yang baru." },
- { id:"discord-hook", name:"Discord webhook", sev:"bahaya", re:/https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{20,}/g, show:m => keepThenMask(m[0], 33),
-   fix:"Siapa pun yang punya URL ini bisa mengirim pesan ke server Discord-mu. Hapus webhook ini di Server Settings, Integrations, lalu buat yang baru." },
- { id:"discord-bot", name:"Discord bot token", sev:"bahaya", re:/\b[MNO][A-Za-z\d_-]{23,27}\.[A-Za-z\d_-]{6}\.[A-Za-z\d_-]{27,40}\b/g,
-   fix:"Dengan token ini orang lain bisa mengendalikan bot-mu. Reset token di Discord Developer Portal." },
- { id:"telegram", name:"Telegram bot token", sev:"bahaya", re:/\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g, fix:"Minta token baru lewat @BotFather (perintah /revoke), lalu simpan di environment variable." },
- { id:"stripe", name:"Stripe secret key", sev:"bahaya", re:/\b(?:sk|rk)_live_[0-9a-zA-Z]{20,}\b/g, fix:ROTATE },
- { id:"midtrans", name:"Midtrans server key", sev:"bahaya", re:/\b(?:SB-)?Mid-server-[A-Za-z0-9_-]{16,}\b/g, fix:"Server key Midtrans harus hanya ada di server. " + ROTATE },
- { id:"xendit", name:"Xendit secret key", sev:"bahaya", re:/\bxnd_(?:production|development)_[A-Za-z0-9]{30,}\b/g, fix:"Secret key Xendit harus hanya ada di server. " + ROTATE },
- { id:"huggingface", name:"Hugging Face token", sev:"bahaya", re:/\bhf_[A-Za-z0-9]{30,}\b/g, fix:ROTATE },
- { id:"sendgrid", name:"SendGrid API key", sev:"bahaya", re:/\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, fix:ROTATE },
- { id:"npm", name:"npm token", sev:"bahaya", re:/\bnpm_[A-Za-z0-9]{36}\b/g, fix:"Cabut token ini di pengaturan akun npm, lalu buat token baru." },
- { id:"db-url", name:"Password di alamat database", sev:"bahaya", re:/\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql):\/\/([^\s:@\/'"]+):([^\s@\/'"]+)@[^\s'"<>]+/gi,
-   show:m => m[0].replace(":" + m[2] + "@", ":" + mask(m[2]) + "@"), soft:m => isPlaceholder(m[2]),
-   fix:"Ganti password database-nya, lalu taruh alamat lengkapnya di environment variable." }
+  {
+    id: "private-key",
+    name: "Private key",
+    sev: "bahaya",
+    re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
+    show: m => m[0],
+    fix: "Private key tidak boleh ikut di proyek. Hapus filenya dari proyek, buat pasangan kunci baru, dan cabut kunci lama di server atau layanan yang memakainya."
+  },
+  { id: "anthropic", name: "Anthropic API key", sev: "bahaya", re: /sk-ant-[a-z]+\d*-[A-Za-z0-9_-]{20,}/g, fix: ROTATE },
+  { id: "openai", name: "OpenAI API key", sev: "bahaya", re: /\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g, fix: ROTATE },
+  {
+    id: "google",
+    name: "Google API key (Gemini, Maps, Firebase, dll.)",
+    sev: "bahaya",
+    re: /AIza[0-9A-Za-z_-]{35}/g,
+    fix: "Kalau ini kunci Firebase untuk aplikasi web, kunci itu memang terlihat publik, tapi pastikan Security Rules dan pembatasan kuncinya aktif. Untuk kunci lain seperti Gemini: " + ROTATE
+  },
+  { id: "groq", name: "Groq API key", sev: "bahaya", re: /\bgsk_[A-Za-z0-9]{48,}\b/g, fix: ROTATE },
+  { id: "aws-id", name: "AWS access key", sev: "bahaya", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, fix: ROTATE },
+  { id: "aws-secret", name: "AWS secret key", sev: "bahaya", re: /aws_?secret_?access_?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})/gi, group: 1, fix: ROTATE },
+  {
+    id: "github",
+    name: "GitHub token",
+    sev: "bahaya",
+    re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/g,
+    fix: "Cabut token ini di GitHub (Settings, Developer settings), lalu buat token baru dengan izin sekecil mungkin."
+  },
+  {
+    id: "gitlab",
+    name: "GitLab access token",
+    sev: "bahaya",
+    re: /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
+    fix: "Cabut token ini di GitLab (Preferences -> Access Tokens), lalu buat token baru dengan izin minimal."
+  },
+  { id: "slack", name: "Slack token", sev: "bahaya", re: /\bxox[baprs]-[A-Za-z0-9-]{10,}/g, fix: ROTATE },
+  {
+    id: "slack-hook",
+    name: "Slack webhook",
+    sev: "bahaya",
+    re: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]{20,}/g,
+    show: m => keepThenMask(m[0], 34),
+    fix: "Siapa pun yang punya URL ini bisa mengirim pesan ke channel-mu. Hapus webhook ini di pengaturan Slack dan buat yang baru."
+  },
+  {
+    id: "discord-hook",
+    name: "Discord webhook",
+    sev: "bahaya",
+    re: /https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{20,}/g,
+    show: m => keepThenMask(m[0], 33),
+    fix: "Siapa pun yang punya URL ini bisa mengirim pesan ke server Discord-mu. Hapus webhook ini di Server Settings, Integrations, lalu buat yang baru."
+  },
+  {
+    id: "discord-bot",
+    name: "Discord bot token",
+    sev: "bahaya",
+    re: /\b[MNO][A-Za-z\d_-]{23,27}\.[A-Za-z\d_-]{6}\.[A-Za-z\d_-]{27,40}\b/g,
+    fix: "Dengan token ini orang lain bisa mengendalikan bot-mu. Reset token di Discord Developer Portal."
+  },
+  {
+    id: "telegram",
+    name: "Telegram bot token",
+    sev: "bahaya",
+    re: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g,
+    fix: "Minta token baru lewat @BotFather (perintah /revoke), lalu simpan di environment variable."
+  },
+  { id: "stripe", name: "Stripe secret key", sev: "bahaya", re: /\b(?:sk|rk)_live_[0-9a-zA-Z]{20,}\b/g, fix: ROTATE },
+  {
+    id: "midtrans",
+    name: "Midtrans server key",
+    sev: "bahaya",
+    re: /\b(?:SB-)?Mid-server-[A-Za-z0-9_-]{16,}\b/g,
+    fix: "Server key Midtrans harus hanya ada di server. " + ROTATE
+  },
+  {
+    id: "xendit",
+    name: "Xendit secret key",
+    sev: "bahaya",
+    re: /\bxnd_(?:production|development)_[A-Za-z0-9]{30,}\b/g,
+    fix: "Secret key Xendit harus hanya ada di server. " + ROTATE
+  },
+  { id: "supabase", name: "Supabase secret key", sev: "bahaya", re: /\bsb_secret_[A-Za-z0-9_-]{20,}\b/g, fix: ROTATE },
+  { id: "huggingface", name: "Hugging Face token", sev: "bahaya", re: /\bhf_[A-Za-z0-9]{30,}\b/g, fix: ROTATE },
+  { id: "sendgrid", name: "SendGrid API key", sev: "bahaya", re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, fix: ROTATE },
+  {
+    id: "npm",
+    name: "npm token",
+    sev: "bahaya",
+    re: /\bnpm_[A-Za-z0-9]{36}\b/g,
+    fix: "Cabut token ini di pengaturan akun npm, lalu buat token baru."
+  },
+  {
+    id: "pypi",
+    name: "PyPI API token",
+    sev: "bahaya",
+    re: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}\b/g,
+    fix: "Cabut token ini di pengaturan akun PyPI, lalu buat token baru dengan cakupan proyek tertentu."
+  },
+  { id: "digitalocean", name: "DigitalOcean personal access token", sev: "bahaya", re: /\bdop_v1_[a-f0-9]{64}\b/g, fix: ROTATE },
+  { id: "shopify", name: "Shopify Admin API access token", sev: "bahaya", re: /\bshpat_[a-fA-F0-9]{32}\b/g, fix: ROTATE },
+  { id: "postman", name: "Postman API key", sev: "bahaya", re: /\bPMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34}\b/g, fix: ROTATE },
+  {
+    id: "db-url",
+    name: "Password di alamat database",
+    sev: "bahaya",
+    re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql):\/\/([^\s:@\/'"]+):([^\s@\/'"]+)@[^\s'"<>]+/gi,
+    show: m => m[0].replace(":" + m[2] + "@", ":" + mask(m[2]) + "@"),
+    soft: m => isPlaceholder(m[2]),
+    fix: "Ganti password database-nya, lalu taruh alamat lengkapnya di environment variable."
+  }
 ];
+
 const LOOSE = [
- { id:"jwt", name:"Token JWT", sev:"periksa", re:/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
-   fix:"Bisa jadi token login atau kunci Supabase. Kunci \"anon\" Supabase memang boleh publik, tapi \"service_role\" dan token login harus rahasia." },
- { id:"generic", name:"Password atau secret yang ditulis langsung", sev:"periksa",
-   re:/\b[\w-]*?(?:password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[\w-]*["']?\s*(?:=>|:=|[:=])\s*["']([^"'\s]{8,})["']/gi, group:1,
-   fix:"Jangan menulis password atau kunci langsung di kode. Pindahkan ke environment variable, dan kalau ini kunci asli yang pernah di-upload, ganti kuncinya." }
+  {
+    id: "jwt",
+    name: "Token JWT",
+    sev: "periksa",
+    re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+    fix: 'Bisa jadi token login atau kunci Supabase. Kunci "anon" Supabase memang boleh publik, tapi "service_role" dan token login harus rahasia.'
+  },
+  {
+    id: "generic",
+    name: "Password atau secret yang ditulis langsung",
+    sev: "periksa",
+    re: /\b[\w-]*?(?:password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[\w-]*["']?\s*(?:=>|:=|[:=])\s*["']([^"'\s]{8,})["']/gi,
+    group: 1,
+    fix: "Jangan menulis password atau kunci langsung di kode. Pindahkan ke environment variable, dan kalau ini kunci asli yang pernah di-upload, ganti kuncinya."
+  }
 ];
-const ENV_RULE = { id:"env-value", name:"Nilai rahasia di file .env", sev:"bahaya",
-  fix:"File .env berisi rahasia dan tidak boleh ikut di-upload. Tambahkan .env ke .gitignore, dan kalau file ini pernah ter-upload, ganti semua kunci di dalamnya." };
+
+const ENV_RULE = {
+  id: "env-value",
+  name: "Nilai rahasia di file .env",
+  sev: "bahaya",
+  fix: "File .env berisi rahasia dan tidak boleh ikut di-upload. Tambahkan .env ke .gitignore, dan kalau file ini pernah ter-upload, ganti semua kunci di dalamnya."
+};
+
 const PLACEHOLDER = /^(?:x{3,}|\*{3,}|\.{3,}|<.*>|\$\{.*\}|\{\{.*\}\}|%.*%|your[_-]|my[_-]|example|changeme|change[_-]?me|placeholder|dummy|sample|test|todo|replace|insert|enter|none|null|undefined|password|passwd|secret|pass|root|admin|user)/i;
-const isPlaceholder = v => { const s = String(v).replace(/^["']|["']$/g, ""); return !s || PLACEHOLDER.test(s) || /^process\.env|^os\.environ|^import\.meta\.env|getenv/i.test(s) || /^(.)\1+$/.test(s); };
 
-/* ---------- scanning ---------- */
-const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "vendor", "Pods", ".gradle", ".idea", ".next", ".nuxt", ".cache"]);
-const BINARY_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|icns|svgz|pdf|zip|gz|tgz|bz2|xz|7z|rar|jar|war|apk|aab|ipa|exe|dll|so|dylib|bin|class|pyc|o|a|wasm|mp3|mp4|m4a|wav|ogg|webm|mov|avi|mkv|woff2?|ttf|otf|eot|psd|ai|sketch|fig|xcf|db|sqlite3?|heic)$/i;
-const MAX_SIZE = 2 * 1024 * 1024;
-let R = null;
+const isPlaceholder = v => {
+  const s = String(v).replace(/^["']|["']$/g, "");
+  return !s || PLACEHOLDER.test(s) || /^process\.env|^os\.environ|^import\.meta\.env|getenv/i.test(s) || /^(.)\1+$/.test(s);
+};
 
-function newRun() { return { findings: [], files: 0, skipped: { folders: 0, binary: 0, large: 0 }, gitignores: [], envFiles: [] }; }
+function newRun() {
+  return { findings: [], files: 0, skipped: { folders: 0, binary: 0, large: 0 }, gitignores: [], envFiles: [] };
+}
+
 function add(run, rule, path, line, shown, sevOverride) {
   run.findings.push({ id: rule.id, name: rule.name, sev: sevOverride || rule.sev, fix: rule.fix, path, line, shown });
 }
+
 function scanText(run, text, path) {
-  const isEnv = /(^|\/)\.env(\.[\w.-]+)?$/i.test(path) && !/\.(example|sample|template|dist|defaults)$/i.test(path);
-  if (/(^|\/)\.gitignore$/.test(path)) run.gitignores.push({ path, text });
-  if (isEnv) run.envFiles.push(path);
+  const normPath = String(path).replace(/\\/g, "/");
+  const isEnv = /(^|\/)\.env(\.[\w.-]+)?$/i.test(normPath) && !/\.(example|sample|template|dist|defaults)$/i.test(normPath);
+  if (/(^|\/)\.gitignore$/.test(normPath)) run.gitignores.push({ path: normPath, text });
+  if (isEnv) run.envFiles.push(normPath);
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i], spans = [];
@@ -235,7 +379,7 @@ function scanText(run, text, path) {
       for (const m of line.matchAll(r.re)) {
         spans.push([m.index, m.index + m[0].length]);
         const secret = r.group ? m[r.group] : m[0];
-        add(run, r, path, i + 1, r.show ? r.show(m) : mask(secret), r.soft && r.soft(m) ? "periksa" : null);
+        add(run, r, normPath, i + 1, r.show ? r.show(m) : mask(secret), r.soft && r.soft(m) ? "periksa" : null);
       }
     }
     const overlaps = (a, b) => spans.some(([s, e]) => a < e && b > s);
@@ -245,7 +389,13 @@ function scanText(run, text, path) {
         const val = r.group ? m[r.group] : m[0], start = m.index + m[0].lastIndexOf(val);
         if (overlaps(start, start + val.length) || isPlaceholder(val)) continue;
         spans.push([start, start + val.length]);
-        add(run, r, path, i + 1, r.group ? m[0].slice(0, m[0].lastIndexOf(val)) + mask(val) + m[0].slice(m[0].lastIndexOf(val) + val.length) : mask(val));
+        add(
+          run,
+          r,
+          normPath,
+          i + 1,
+          r.group ? m[0].slice(0, m[0].lastIndexOf(val)) + mask(val) + m[0].slice(m[0].lastIndexOf(val) + val.length) : mask(val)
+        );
       }
     }
     if (isEnv) {
@@ -253,104 +403,219 @@ function scanText(run, text, path) {
       if (m && !spans.length) {
         const name = m[1], val = m[2].replace(/^["']|["']$/g, "");
         if (/(KEY|SECRET|TOKEN|PASSWORD|PASSWD|PASS|PWD|CREDENTIAL|PRIVATE|WEBHOOK|DSN|DATABASE_URL)/i.test(name) && val.length >= 6 && !isPlaceholder(val))
-          add(run, ENV_RULE, path, i + 1, name + "=" + mask(val));
+          add(run, ENV_RULE, normPath, i + 1, name + "=" + mask(val));
       }
     }
   }
 }
+
 function finishChecks(run) {
   if (!run.envFiles.length) return;
-  const ignored = run.gitignores.some(g => g.text.split(/\r?\n/).some(l => /^\s*\/?\*?\.env(\*|\.\*)?\s*$/.test(l) || /^\s*\/?\.env\b/.test(l)));
+  const ignored = run.gitignores.some(g =>
+    g.text.split(/\r?\n/).some(l => /^\s*\/?\*?\.env(\*|\.\*)?\s*$/.test(l) || /^\s*\/?\.env\b/.test(l))
+  );
   if (!ignored) {
-    run.findings.push({ id: "gitignore", name: ".env belum ada di .gitignore", sev: "periksa", path: run.gitignores[0] ? run.gitignores[0].path : "(tidak ada .gitignore)", line: 0,
+    run.findings.push({
+      id: "gitignore",
+      name: ".env belum ada di .gitignore",
+      sev: "periksa",
+      path: run.gitignores[0] ? run.gitignores[0].path : "(tidak ada .gitignore)",
+      line: 0,
       shown: run.gitignores[0] ? "Tambahkan baris: .env" : "Buat file .gitignore berisi: .env",
-      fix: "Tanpa ini, file .env bisa ikut ter-upload waktu kamu push ke GitHub. Tambahkan baris .env ke file .gitignore di folder utama proyek." });
+      fix: "Tanpa ini, file .env bisa ikut ter-upload waktu kamu push ke GitHub. Tambahkan baris .env ke file .gitignore di folder utama proyek."
+    });
   }
 }
-const skipDir = path => path.split("/").slice(0, -1).some(seg => SKIP_DIRS.has(seg));
 
-async function scanFilesLeak(list) {
-  const run = newRun();
-  const out = $("out");
-  const counted = new Set();
-  out.innerHTML = `<p class="progress" id="prog">Memeriksa…</p>`;
-  for (let i = 0; i < list.length; i++) {
-    const { file, path } = list[i];
-    if (skipDir(path)) { const top = path.split("/").find(s => SKIP_DIRS.has(s)); if (!counted.has(top)) { counted.add(top); run.skipped.folders++; } continue; }
-    if (BINARY_EXT.test(path)) { run.skipped.binary++; continue; }
-    if (file.size > MAX_SIZE) { run.skipped.large++; continue; }
-    try {
-      const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
-      if (head.includes(0)) { run.skipped.binary++; continue; }
-      scanText(run, await file.text(), path);
-      run.files++;
-    } catch (e) { run.skipped.binary++; }
-    if (i % 25 === 0) { $("prog").textContent = `Memeriksa ${i + 1} dari ${list.length} file…`; await new Promise(r => setTimeout(r)); }
-  }
-  finishChecks(run);
-  R = run;
-  report(run);
-}
-function scanFiles(list) { return MODE === "kuantum" ? scanFilesQ(list) : scanFilesLeak(list); }
-
-/* ---------- report ---------- */
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-function report(run) {
-  const f = run.findings, danger = f.filter(x => x.sev === "bahaya").length, check = f.length - danger;
-  const kind = danger ? "bad" : check ? "warn" : "good";
-  const head = danger ? `${danger} kebocoran ditemukan` : check ? `${check} hal perlu dicek` : "Tidak ada kunci bocor yang ditemukan";
-  const sub = danger ? `Ada kunci atau password yang terbaca jelas${check ? `, plus ${check} hal lain yang perlu dicek` : ""}. Jangan upload proyek ini sebelum diperbaiki.`
-    : check ? "Tidak ada kunci yang jelas bocor, tapi ada yang sebaiknya kamu lihat sebentar."
-    : "Dari pola yang dikenali Cek Bocor, proyek ini terlihat bersih. Tetap ingat, ini bukan jaminan 100%.";
-  const groups = {};
-  f.slice().sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "bahaya" ? -1 : 1) || a.path.localeCompare(b.path) || a.line - b.line)
-    .forEach(x => (groups[x.path] = groups[x.path] || []).push(x));
-  const sk = run.skipped, skipText = [sk.folders && `${sk.folders} folder seperti node_modules atau .git`, sk.binary && `${sk.binary} file gambar atau biner`, sk.large && `${sk.large} file di atas 2 MB`].filter(Boolean).join(", ");
-  $("out").innerHTML = `
-  <section class="summary ${kind}">
-    <h2>${head}</h2>
-    <p>${sub}</p>
-    <div class="row">
-      ${f.length ? `<button class="primary" type="button" id="btnCopy">Salin laporan</button>` : ""}
-      <button class="ghost" type="button" id="btnAgain">Periksa proyek lain</button>
-    </div>
-  </section>
-  ${Object.entries(groups).map(([path, items]) => `
-  <section class="group"><h3>${esc(path)}</h3><ul>${items.map(x => `
-    <li class="find">
-      <div class="fhead"><span class="sev ${x.sev}">${x.sev === "bahaya" ? "Bahaya" : "Periksa"}</span><span class="fname">${esc(x.name)}</span>${x.line ? `<span class="ln">baris ${x.line}</span>` : ""}</div>
-      <code class="val">${esc(x.shown)}</code>
-      <details><summary>Cara memperbaiki</summary><p>${esc(x.fix)}</p></details>
-    </li>`).join("")}</ul></section>`).join("")}
-  ${f.length ? `<section class="next"><h2>Langkah setelah ini</h2><ol>
-    <li>Anggap setiap kunci berlabel Bahaya sudah bocor. Buat kunci baru di dashboard penyedianya, lalu matikan yang lama.</li>
-    <li>Simpan kunci di environment variable atau secret manager, bukan ditulis di kode.</li>
-    <li>Pastikan .env tercantum di .gitignore.</li>
-    <li>Kalau proyek ini sudah pernah di-push ke GitHub, menghapus kuncinya dari file saja tidak cukup, karena kunci tetap tersimpan di riwayat commit. Ganti kuncinya.</li>
-  </ol></section>` : ""}
-  <p class="skips">Diperiksa ${run.files} file${skipText ? `. Dilewati: ${skipText}` : ""}.</p>`;
-  $("out").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-}
 function reportText(run) {
-  return ["Laporan Cek Bocor", ...run.findings.map(x => `${x.sev === "bahaya" ? "BAHAYA " : "PERIKSA"}  ${x.path}${x.line ? ":" + x.line : ""}  ${x.name}  ${x.shown}`)].join("\n");
+  return [
+    "Laporan Cek Bocor",
+    ...run.findings.map(
+      x => `${x.sev === "bahaya" ? "BAHAYA " : "PERIKSA"}  ${x.path}${x.line ? ":" + x.line : ""}  ${x.name}  ${x.shown}`
+    )
+  ].join("\n");
 }
-let toastT = 0;
-function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
 
+/* === src/der.js === */
+/* --- minimal DER reader for certificates and keys (never shows key material) --- */
+
+function derAt(b, p) {
+  const tag = b[p];
+  let len = b[p + 1], s = p + 2;
+  if (len === undefined) throw new Error("der");
+  if (len & 0x80) {
+    const n = len & 0x7f;
+    if (!n || n > 4) throw new Error("der");
+    len = 0;
+    for (let i = 0; i < n; i++) len = len * 256 + b[s++];
+  }
+  if (s + len > b.length) throw new Error("der");
+  return { tag, start: s, end: s + len };
+}
+
+function derKids(b, node) {
+  const out = [];
+  let p = node.start;
+  while (p < node.end) {
+    const c = derAt(b, p);
+    out.push(c);
+    p = c.end;
+  }
+  return out;
+}
+
+function derOid(b, node) {
+  const x = b.subarray(node.start, node.end), parts = [Math.floor(x[0] / 40), x[0] % 40];
+  let v = 0;
+  for (let i = 1; i < x.length; i++) {
+    v = v * 128 + (x[i] & 0x7f);
+    if (!(x[i] & 0x80)) {
+      parts.push(v);
+      v = 0;
+    }
+  }
+  return parts.join(".");
+}
+
+function intBits(b, node) {
+  let s = node.start;
+  while (s < node.end && b[s] === 0) s++;
+  if (s >= node.end) return 0;
+  let bits = (node.end - s) * 8, top = b[s];
+  while (!(top & 0x80)) {
+    bits--;
+    top = (top << 1) & 0xff;
+  }
+  return bits;
+}
+
+const KEY_OIDS = {
+  "1.2.840.113549.1.1.1": "RSA",
+  "1.2.840.113549.1.1.10": "RSA",
+  "1.2.840.10045.2.1": "EC",
+  "1.3.101.112": "Ed25519",
+  "1.3.101.113": "Ed448",
+  "1.3.101.110": "X25519",
+  "1.3.101.111": "X448",
+  "1.2.840.10040.4.1": "DSA",
+  "1.2.840.113549.1.3.1": "DH",
+  "1.2.840.10046.2.1": "DH"
+};
+
+const PQ_OIDS = {
+  "2.16.840.1.101.3.4.3.17": ["MLDSA", "44"],
+  "2.16.840.1.101.3.4.3.18": ["MLDSA", "65"],
+  "2.16.840.1.101.3.4.3.19": ["MLDSA", "87"],
+  "2.16.840.1.101.3.4.4.1": ["MLKEM", "512"],
+  "2.16.840.1.101.3.4.4.2": ["MLKEM", "768"],
+  "2.16.840.1.101.3.4.4.3": ["MLKEM", "1024"]
+};
+for (let i = 20; i <= 31; i++) PQ_OIDS["2.16.840.1.101.3.4.3." + i] = ["SLHDSA", null];
+
+const CURVE_OIDS = {
+  "1.2.840.10045.3.1.7": "P-256",
+  "1.3.132.0.34": "P-384",
+  "1.3.132.0.35": "P-521",
+  "1.3.132.0.10": "secp256k1",
+  "1.3.36.3.3.2.8.1.1.7": "brainpoolP256r1"
+};
+
+const SIG_HASH = {
+  "1.2.840.113549.1.1.5": "SHA1",
+  "1.2.840.113549.1.1.4": "MD5",
+  "1.2.840.10045.4.1": "SHA1",
+  "1.2.840.10040.4.3": "SHA1"
+};
+
+const SIG_NAME = {
+  "1.2.840.113549.1.1.5": "SHA-1 dengan RSA",
+  "1.2.840.113549.1.1.4": "MD5 dengan RSA",
+  "1.2.840.113549.1.1.11": "SHA-256 dengan RSA",
+  "1.2.840.113549.1.1.12": "SHA-384 dengan RSA",
+  "1.2.840.113549.1.1.13": "SHA-512 dengan RSA",
+  "1.2.840.113549.1.1.10": "RSA-PSS",
+  "1.2.840.10045.4.1": "SHA-1 dengan ECDSA",
+  "1.2.840.10045.4.3.2": "SHA-256 dengan ECDSA",
+  "1.2.840.10045.4.3.3": "SHA-384 dengan ECDSA",
+  "1.2.840.10045.4.3.4": "SHA-512 dengan ECDSA",
+  "1.3.101.112": "Ed25519",
+  "1.2.840.10040.4.3": "SHA-1 dengan DSA",
+  "2.16.840.1.101.3.4.3.17": "ML-DSA-44",
+  "2.16.840.1.101.3.4.3.18": "ML-DSA-65",
+  "2.16.840.1.101.3.4.3.19": "ML-DSA-87"
+};
+
+function algIdInfo(b, algNode) {
+  const k = derKids(b, algNode), oid = derOid(b, k[0]);
+  if (PQ_OIDS[oid]) return { algo: PQ_OIDS[oid][0], param: PQ_OIDS[oid][1], oid };
+  const algo = KEY_OIDS[oid] || null;
+  const param = algo === "EC" && k[1] && k[1].tag === 0x06 ? CURVE_OIDS[derOid(b, k[1])] || derOid(b, k[1]) : null;
+  return { algo, param, oid };
+}
+
+function spkiInfo(b, spki) {
+  const k = derKids(b, spki), info = algIdInfo(b, k[0]);
+  if (info.algo === "RSA") {
+    const inner = derAt(b, k[1].start + 1), ik = derKids(b, inner);
+    info.bits = intBits(b, ik[0]);
+    info.param = String(info.bits);
+  }
+  return info;
+}
+
+function parseCert(b) {
+  const root = derAt(b, 0), k = derKids(b, root), tbs = derKids(b, k[0]);
+  const i = tbs[0].tag === 0xA0 ? 1 : 0;
+  const key = spkiInfo(b, tbs[i + 5]), sig = derOid(b, derKids(b, k[1])[0]);
+  return { key, sig, sigName: SIG_NAME[sig] || sig, weakHash: SIG_HASH[sig] || null };
+}
+
+function parseCsr(b) {
+  const root = derAt(b, 0), info = derKids(b, derKids(b, root)[0]);
+  return { key: spkiInfo(b, info[2]) };
+}
+
+function parsePkcs8(b) {
+  const k = derKids(b, derAt(b, 0)), info = algIdInfo(b, k[1]);
+  if (info.algo === "RSA") {
+    const rk = derKids(b, derAt(b, k[2].start));
+    info.bits = intBits(b, rk[1]);
+    info.param = String(info.bits);
+  }
+  return info;
+}
+
+function parsePkcs1(b) {
+  const k = derKids(b, derAt(b, 0));
+  const bits = Math.max(intBits(b, k[0]), k[1] ? intBits(b, k[1]) : 0);
+  return { algo: "RSA", bits, param: String(bits) };
+}
+
+function parseEcPriv(b) {
+  const k = derKids(b, derAt(b, 0)), p = k.find(x => x.tag === 0xA0);
+  const curve = p ? CURVE_OIDS[derOid(b, derKids(b, p)[0])] || null : null;
+  return { algo: "EC", param: curve };
+}
+
+const b64 = s => Uint8Array.from(atob(s.replace(/[^A-Za-z0-9+/=]/g, "")), c => c.charCodeAt(0));
+
+/* === src/quantum.js === */
 /* ===================== Mode Kuantum =====================
    Finds where a project uses cryptography that a large quantum computer could break (RSA, elliptic curves,
    DH, DSA), cryptography that is already weak today (MD5, SHA-1, DES, RC4, ECB, old TLS), and markers of
    post-quantum or hybrid cryptography. Pattern matching only: it cannot follow data flow, so every result
    carries a confidence label, and an empty result means "not detected", never "quantum-safe". */
-const VERSION = "2.0.0";
-let MODE = "bocor", RQ = null;
-const WHY_SHOR = "Algoritma ini aman dari komputer biasa, tapi bisa dipecahkan algoritma Shor di komputer kuantum skala besar. Data yang direkam hari ini bisa dibuka nanti. NIST IR 8547 (Oktober 2026) menjadwalkan algoritma seperti ini dihapus bertahap: usang setelah 2030, dilarang setelah 2035.";
-const FIX_KEX = "Untuk pertukaran kunci, pindah ke ML-KEM atau mode hibrida seperti X25519MLKEM768. Untuk tanda tangan, rencanakan ML-DSA. Dahulukan data yang harus tetap rahasia lebih dari 10 tahun.";
-const FIX_SIG = "Rencanakan ML-DSA untuk tanda tangan, mulai dari yang berumur panjang seperti firmware, dokumen, dan sertifikat.";
+
+const WHY_SHOR =
+  "Algoritma ini aman dari komputer biasa, tapi bisa dipecahkan algoritma Shor di komputer kuantum skala besar. Data yang direkam hari ini bisa dibuka nanti. NIST IR 8547 (Oktober 2026) menjadwalkan algoritma seperti ini dihapus bertahap: usang setelah 2030, dilarang setelah 2035.";
+const FIX_KEX =
+  "Untuk pertukaran kunci, pindah ke ML-KEM atau mode hibrida seperti X25519MLKEM768. Untuk tanda tangan, rencanakan ML-DSA. Dahulukan data yang harus tetap rahasia lebih dari 10 tahun.";
+const FIX_SIG =
+  "Rencanakan ML-DSA untuk tanda tangan, mulai dari yang berumur panjang seperti firmware, dokumen, dan sertifikat.";
 const WHY_TLS = "TLS 1.0 dan 1.1 sudah dinyatakan usang (RFC 8996), dan SSL 3.0 sudah lama dipatahkan.";
 const FIX_TLS = "Atur versi minimum ke TLS 1.2, idealnya TLS 1.3.";
 const FIX_SYM = "Pakai AES-GCM atau ChaCha20-Poly1305.";
+
 const QA = {
   RSA: { label: "RSA", cat: "rentan", prim: "pke", oid: "1.2.840.113549.1.1.1", why: WHY_SHOR, fix: FIX_KEX },
   EC: { label: "Kurva eliptik (EC)", cat: "rentan", prim: "unknown", oid: "1.2.840.10045.2.1", why: WHY_SHOR, fix: FIX_KEX },
@@ -387,6 +652,7 @@ const QA = {
   DILITHIUM: { label: "Dilithium (versi pra-standar)", cat: "siap", prim: "signature", why: "Nama lama ML-DSA. Versi draf tidak kompatibel dengan ML-DSA final.", fix: "Perbarui ke pustaka yang mendukung ML-DSA (FIPS 204)." },
   PQLIB: { label: "Pustaka pascakuantum", cat: "siap", prim: "other", why: "Pustaka yang menyediakan algoritma pascakuantum.", fix: "Cek bahwa yang dipakai algoritma standar dan pustakanya terawat. liboqs sendiri menyatakan belum untuk produksi." }
 };
+
 const CONF = { ditemukan: "Ditemukan", mungkin: "Mungkin", vendor: "Cek pustaka" };
 const CONF_RANK = { ditemukan: 3, mungkin: 2, vendor: 1 };
 const CAT_ORDER = ["lemah", "rentan", "siap"];
@@ -402,16 +668,39 @@ function normCurve(s) {
   if (/25519/.test(u)) return "X25519";
   return s;
 }
+
 function curveOf(line) {
-  const m = line.match(/\b(SECP256R1|SECP384R1|SECP521R1|SECP256K1|prime256v1|secp256r1|secp384r1|secp521r1|secp256k1|P-?256|P-?384|P-?521|nistp(?:256|384|521)|Curve[Pp](?:256|384|521)|brainpoolP\d+r1)\b/i);
+  const m = line.match(
+    /\b(SECP256R1|SECP384R1|SECP521R1|SECP256K1|prime256v1|secp256r1|secp384r1|secp521r1|secp256k1|P-?256|P-?384|P-?521|nistp(?:256|384|521)|Curve[Pp](?:256|384|521)|brainpoolP\d+r1)\b/i
+  );
   return m ? normCurve(m[1]) : null;
 }
-const RSA_SIZE_RES = [/(?:key_?size|keySize|modulusLength|modulus_length|keysize|dwKeySize)\s*[:=]\s*(\d{3,5})\b/i, /\brsa:(\d{3,5})\b/i,
-  /\b(?:RSA\.generate|newkeys)\s*\(\s*(\d{3,5})\b/, /\bGenerateKey\s*\([^,()]*,\s*(\d{3,5})\s*\)/, /-keysize\s+(\d{3,5})\b/i,
-  /\b(?:RSA\.Create|RSACryptoServiceProvider)\s*\(\s*(\d{3,5})\s*\)/, /\bgenrsa\b.*?\s(\d{3,5})\s*$/,
-  /private_key_bits['"]?\s*(?:=>|:|=)\s*(\d{3,5})\b/i, /\bRSA\.new\s*\(\s*(\d{3,5})\b/, /\bRsaPrivateKey::new\s*\([^,()]*,\s*(\d{3,5})\s*\)/,
-  /\bssh-keygen\b[^\n]*?-b\s*(\d{3,5})\b/, /\brsa_keygen_bits:(\d{3,5})\b/, /\bRSAKey\.generate\s*\(\s*(?:bits\s*=\s*)?(\d{3,5})\b/, /\brsa\.generateKeyPair\s*\(\s*(?:\{\s*bits\s*:\s*)?(\d{3,5})\b/];
-function rsaSize(line) { for (const re of RSA_SIZE_RES) { const m = line.match(re); if (m) return +m[1]; } return null; }
+
+const RSA_SIZE_RES = [
+  /(?:key_?size|keySize|modulusLength|modulus_length|keysize|dwKeySize)\s*[:=]\s*(\d{3,5})\b/i,
+  /\brsa:(\d{3,5})\b/i,
+  /\b(?:RSA\.generate|newkeys)\s*\(\s*(\d{3,5})\b/,
+  /\bGenerateKey\s*\([^,()]*,\s*(\d{3,5})\s*\)/,
+  /-keysize\s+(\d{3,5})\b/i,
+  /\b(?:RSA\.Create|RSACryptoServiceProvider)\s*\(\s*(\d{3,5})\s*\)/,
+  /\bgenrsa\b.*?\s(\d{3,5})\s*$/,
+  /private_key_bits['"]?\s*(?:=>|:|=)\s*(\d{3,5})\b/i,
+  /\bRSA\.new\s*\(\s*(\d{3,5})\b/,
+  /\bRsaPrivateKey::new\s*\([^,()]*,\s*(\d{3,5})\s*\)/,
+  /\bssh-keygen\b[^\n]*?-b\s*(\d{3,5})\b/,
+  /\brsa_keygen_bits:(\d{3,5})\b/,
+  /\bRSAKey\.generate\s*\(\s*(?:bits\s*=\s*)?(\d{3,5})\b/,
+  /\brsa\.generateKeyPair\s*\(\s*(?:\{\s*bits\s*:\s*)?(\d{3,5})\b/
+];
+
+function rsaSize(line) {
+  for (const re of RSA_SIZE_RES) {
+    const m = line.match(re);
+    if (m) return +m[1];
+  }
+  return null;
+}
+
 function javaAlgo(t) {
   const u = t.toUpperCase(), out = [];
   if (/^RSA(\/|$)|WITHRSA|RSASSA/.test(u)) out.push("RSA");
@@ -435,12 +724,23 @@ function javaAlgo(t) {
   if (/^SLH-?DSA/.test(u)) out.push("SLHDSA");
   return out;
 }
+
 const JAVA_AES_DEFAULT = /\bCipher\.getInstance\s*\(\s*"AES"\s*\)/;
-const cfgAlgo = v => { const u = v.toUpperCase(); return /^RSA/.test(u) ? "RSA" : u === "ECDSA" ? "ECDSA" : /^(EC|ECC_)/.test(u) ? "EC" : u === "ED25519" ? "Ed25519" : u === "DSA" ? "DSA" : null; };
-const cfgParam = v => { const u = v.toUpperCase(), n = u.match(/^RSA_(\d{4})$/), c = u.match(/^ECC_NIST_P(\d{3})$/); return n ? n[1] : c ? "P-" + c[1] : u === "ECC_SECG_P256K1" ? "secp256k1" : null; };
-const sshAlgo = s => /rsa/.test(s) ? "RSA" : /dss/.test(s) ? "DSA" : /ed25519/.test(s) ? "Ed25519" : /curve25519/.test(s) ? "X25519" : /ecdh-sha2/.test(s) ? "ECDH" : /diffie-hellman/.test(s) ? "DH" : "ECDSA";
-const jwtAlgo = s => /^eddsa$/i.test(s) ? "Ed25519" : /^es/i.test(s) ? "ECDSA" : "RSA";
-const cliAlgo = (m) => { const s = (m[1] || m[2] || "").toUpperCase(); return !s ? "EC" : s === "RSA" ? "RSA" : s === "DSA" ? "DSA" : s === "DH" ? "DH" : s === "ECDSA" ? "ECDSA" : s === "EC" ? "EC" : s === "ED25519" ? "Ed25519" : s === "ED448" ? "Ed448" : s === "X25519" ? "X25519" : s === "X448" ? "X448" : "EC"; };
+const cfgAlgo = v => {
+  const u = v.toUpperCase();
+  return /^RSA/.test(u) ? "RSA" : u === "ECDSA" ? "ECDSA" : /^(EC|ECC_)/.test(u) ? "EC" : u === "ED25519" ? "Ed25519" : u === "DSA" ? "DSA" : null;
+};
+const cfgParam = v => {
+  const u = v.toUpperCase(), n = u.match(/^RSA_(\d{4})$/), c = u.match(/^ECC_NIST_P(\d{3})$/);
+  return n ? n[1] : c ? "P-" + c[1] : u === "ECC_SECG_P256K1" ? "secp256k1" : null;
+};
+const sshAlgo = s =>
+  /rsa/.test(s) ? "RSA" : /dss/.test(s) ? "DSA" : /ed25519/.test(s) ? "Ed25519" : /curve25519/.test(s) ? "X25519" : /ecdh-sha2/.test(s) ? "ECDH" : /diffie-hellman/.test(s) ? "DH" : "ECDSA";
+const jwtAlgo = s => (/^eddsa$/i.test(s) ? "Ed25519" : /^es/i.test(s) ? "ECDSA" : "RSA");
+const cliAlgo = m => {
+  const s = (m[1] || m[2] || "").toUpperCase();
+  return !s ? "EC" : s === "RSA" ? "RSA" : s === "DSA" ? "DSA" : s === "DH" ? "DH" : s === "ECDSA" ? "ECDSA" : s === "EC" ? "EC" : s === "ED25519" ? "Ed25519" : s === "ED448" ? "Ed448" : s === "X25519" ? "X25519" : s === "X448" ? "X448" : "EC";
+};
 
 /* --- line rules: a = algorithm key, an array, or a function of the match; c = confidence (default "ditemukan");
        sz = look for an RSA key size on the line; cv = look for a curve name on the line --- */
@@ -472,37 +772,49 @@ const QRULES = [
   { a: "EC", re: /\b(?:ECC\.(?:generate|import_key|construct)|DSS\.new)\s*\(/g, n: "PyCryptodome: kurva eliptik", cv: 1 },
   { a: m => ({ ec: "EC", ed25519: "Ed25519", ed448: "Ed448", x25519: "X25519", x448: "X448", dsa: "DSA", dh: "DH" })[m[1]], re: /\bgenerateKeyPair(?:Sync)?\s*\(\s*['"`](ec|ed25519|ed448|x25519|x448|dsa|dh)['"`]/g, n: "Node.js crypto: membuat kunci", cv: 1 },
   { a: "ECDH", re: /\bcreateECDH\s*\(/g, n: "Node.js crypto: ECDH", cv: 1 },
-  { a: m => ({ ed25519_dalek: "Ed25519", x25519_dalek: "X25519" })[m[1]] || "ECDSA", re: /\b(ed25519_dalek|x25519_dalek|p256::ecdsa|p384::ecdsa|k256::ecdsa)::/g, n: "Rust", p: m => /^p256/.test(m[1]) ? "P-256" : /^p384/.test(m[1]) ? "P-384" : /^k256/.test(m[1]) ? "secp256k1" : null },
+  { a: m => ({ ed25519_dalek: "Ed25519", x25519_dalek: "X25519" })[m[1]] || "ECDSA", re: /\b(ed25519_dalek|x25519_dalek|p256::ecdsa|p384::ecdsa|k256::ecdsa)::/g, n: "Rust", p: m => (/^p256/.test(m[1]) ? "P-256" : /^p384/.test(m[1]) ? "P-384" : /^k256/.test(m[1]) ? "secp256k1" : null) },
   { a: "DH", re: /\b(?:createDiffieHellman(?:Group)?|getDiffieHellman)\s*\(/g, n: "Node.js crypto: Diffie-Hellman" },
-  { a: m => m[1] === "ECDSA" ? "ECDSA" : m[1] === "ECDH" ? "ECDH" : m[1], re: /\bname\s*:\s*['"`](ECDSA|ECDH|Ed25519|X25519|Ed448|X448)['"`]/g, n: "Web Crypto API", cv: 1 },
-  { a: m => /ed25519/i.test(m[1]) ? "Ed25519" : /25519/.test(m[1]) ? "X25519" : "ECDSA", re: /\bnew\s+(?:EC|ec|elliptic\.ec|EdDSA|elliptic\.eddsa)\s*\(\s*['"`](secp256k1|p256|p384|p521|curve25519|ed25519)['"`]/g, n: "Pustaka elliptic (JavaScript)", cv: 1 },
+  { a: m => (m[1] === "ECDSA" ? "ECDSA" : m[1] === "ECDH" ? "ECDH" : m[1]), re: /\bname\s*:\s*['"`](ECDSA|ECDH|Ed25519|X25519|Ed448|X448)['"`]/g, n: "Web Crypto API", cv: 1 },
+  { a: m => (/ed25519/i.test(m[1]) ? "Ed25519" : /25519/.test(m[1]) ? "X25519" : "ECDSA"), re: /\bnew\s+(?:EC|ec|elliptic\.ec|EdDSA|elliptic\.eddsa)\s*\(\s*['"`](secp256k1|p256|p384|p521|curve25519|ed25519)['"`]/g, n: "Pustaka elliptic (JavaScript)", cv: 1 },
   { a: "ECDSA", re: /\bsecp256k1\.(?:sign|verify|ecdsaSign|ecdsaVerify|getPublicKey)\s*\(/g, n: "secp256k1 (dompet kripto)", p: () => "secp256k1" },
-  { a: m => /^ecdsa/.test(m[0]) ? "ECDSA" : /^ecdh\.X25519|^curve25519/.test(m[0]) ? "X25519" : /^ecdh/.test(m[0]) ? "ECDH" : /^ed25519/.test(m[0]) ? "Ed25519" : "EC",
-    re: /\b(?:ecdsa\.(?:GenerateKey|Sign|SignASN1|Verify|VerifyASN1)|ecdh\.(?:P256|P384|P521|X25519)|elliptic\.(?:P224|P256|P384|P521)|ed25519\.(?:GenerateKey|Sign|Verify|NewKeyFromSeed)|curve25519\.(?:X25519|ScalarMult(?:Base)?))\s*\(/g, n: "Go crypto", cv: 1 },
-  { a: m => /Diffie/.test(m[0]) ? "ECDH" : "ECDSA", re: /\b(?:ECDsa|ECDiffieHellman)(?:\.Create\s*\(|Cng\b|OpenSsl\b)/g, n: ".NET: kurva eliptik", cv: 1 },
+  {
+    a: m => (/^ecdsa/.test(m[0]) ? "ECDSA" : /^ecdh\.X25519|^curve25519/.test(m[0]) ? "X25519" : /^ecdh/.test(m[0]) ? "ECDH" : /^ed25519/.test(m[0]) ? "Ed25519" : "EC"),
+    re: /\b(?:ecdsa\.(?:GenerateKey|Sign|SignASN1|Verify|VerifyASN1)|ecdh\.(?:P256|P384|P521|X25519)|elliptic\.(?:P224|P256|P384|P521)|ed25519\.(?:GenerateKey|Sign|Verify|NewKeyFromSeed)|curve25519\.(?:X25519|ScalarMult(?:Base)?))\s*\(/g,
+    n: "Go crypto",
+    cv: 1
+  },
+  { a: m => (/Diffie/.test(m[0]) ? "ECDH" : "ECDSA"), re: /\b(?:ECDsa|ECDiffieHellman)(?:\.Create\s*\(|Cng\b|OpenSsl\b)/g, n: ".NET: kurva eliptik", cv: 1 },
   { a: m => ({ EC: "EC", DH: "DH", DSA: "DSA" })[m[1]], re: /\bOPENSSL_KEYTYPE_(EC|DH|DSA)\b/g, n: "PHP OpenSSL" },
   { a: "ECDH", re: /\bopenssl_pkey_derive\s*\(/g, n: "PHP OpenSSL: penurunan kunci" },
-  { a: m => m[1] === "sign" ? "Ed25519" : "X25519", re: /\bsodium[._]crypto_(sign|box|kx|scalarmult)\w*/g, n: "libsodium" },
-  { a: m => m[1] === "sign" ? "Ed25519" : "X25519", re: /\bnacl\.(sign|box)\b/g, n: "TweetNaCl" },
+  { a: m => (m[1] === "sign" ? "Ed25519" : "X25519"), re: /\bsodium[._]crypto_(sign|box|kx|scalarmult)\w*/g, n: "libsodium" },
+  { a: m => (m[1] === "sign" ? "Ed25519" : "X25519"), re: /\bnacl\.(sign|box)\b/g, n: "TweetNaCl" },
   { a: m => ({ EC: "EC", DSA: "DSA", DH: "DH" })[m[1]], re: /\bOpenSSL::PKey::(EC|DSA|DH)\b/g, n: "Ruby OpenSSL" },
   { a: cliAlgo, re: /\bopenssl\s+(?:ecparam|ec)\b|\bopenssl\s+genpkey\b[^\n]*?-algorithm\s+["']?(EC|ED25519|ED448|X25519|X448|RSA|DH|DSA)\b|\bssh-keygen\b[^\n]*?-t\s*(ecdsa|ed25519|dsa)\b/gi, n: "Perintah membuat kunci", cv: 1, sz: 1 },
   { a: "DH", re: /\bdh\.generate_parameters\s*\(|\bopenssl\s+dhparam\b/g, n: "Parameter Diffie-Hellman" },
   { a: "DSA", re: /\bdsa\.generate_private_key\s*\(|\bdsa\.(?:GenerateKey|GenerateParameters|Sign|Verify)\s*\(/g, n: "DSA" },
   { a: m => ({ RSAKey: "RSA", DSSKey: "DSA", ECDSAKey: "ECDSA", Ed25519Key: "Ed25519" })[m[1]], re: /\bparamiko\.(RSAKey|DSSKey|ECDSAKey|Ed25519Key)\b/g, n: "paramiko (SSH di Python)", sz: 1 },
-  { a: m => { const v = m[1].toUpperCase(), out = [/ECDSA/.test(v) ? "ECDSA" : /RSA/.test(v) ? "RSA" : "DSA"]; if (/SHA1\b|SHA-1|SHA1$/.test(v)) out.push("SHA1"); if (/MD5/.test(v)) out.push("MD5"); return out; },
-    re: /\bcreate(?:Sign|Verify)\s*\(\s*['"`](RSA-[\w-]+|[\w-]*WithRSAEncryption|ecdsa-with-[\w-]+|DSA-[\w-]+)['"`]/gi, n: "Node.js crypto: tanda tangan" },
-  { a: m => /PKCS1|RSA/.test(m[0]) ? "RSA" : "EC", re: /\bx509\.(?:ParsePKCS1PrivateKey|ParsePKCS1PublicKey|MarshalPKCS1PrivateKey|MarshalPKCS1PublicKey|ParseECPrivateKey|MarshalECPrivateKey)\s*\(/g, n: "Go crypto/x509" },
-  { a: m => m[1] === "RSA" ? "RSA" : "EC", re: /\bKeyProperties\.KEY_ALGORITHM_(RSA|EC)\b/g, n: "Android Keystore" },
+  {
+    a: m => {
+      const v = m[1].toUpperCase(), out = [/ECDSA/.test(v) ? "ECDSA" : /RSA/.test(v) ? "RSA" : "DSA"];
+      if (/SHA1\b|SHA-1|SHA1$/.test(v)) out.push("SHA1");
+      if (/MD5/.test(v)) out.push("MD5");
+      return out;
+    },
+    re: /\bcreate(?:Sign|Verify)\s*\(\s*['"`](RSA-[\w-]+|[\w-]*WithRSAEncryption|ecdsa-with-[\w-]+|DSA-[\w-]+)['"`]/gi,
+    n: "Node.js crypto: tanda tangan"
+  },
+  { a: m => (/PKCS1|RSA/.test(m[0]) ? "RSA" : "EC"), re: /\bx509\.(?:ParsePKCS1PrivateKey|ParsePKCS1PublicKey|MarshalPKCS1PrivateKey|MarshalPKCS1PublicKey|ParseECPrivateKey|MarshalECPrivateKey)\s*\(/g, n: "Go crypto/x509" },
+  { a: m => (m[1] === "RSA" ? "RSA" : "EC"), re: /\bKeyProperties\.KEY_ALGORITHM_(RSA|EC)\b/g, n: "Android Keystore" },
   { a: "EC", re: /\.(?:keyFromPrivate|keyFromPublic|genKeyPair)\s*\(/g, n: "Pustaka elliptic (JavaScript)" },
   { a: "ECDSA", re: /\bECPair(?:Factory)?\b|\bethers\.Wallet\b|\bWallet\.createRandom\s*\(|\bweb3\.eth\.accounts\.(?:create|sign|privateKeyToAccount)\s*\(/g, n: "Dompet kripto (kurva secp256k1)", p: () => "secp256k1" },
   { a: m => cfgAlgo(m[1]), re: /\b(?:algorithm|key[_-]?algorithm|private-key-algorithm|keyAlgorithm|key_type|keyType|kty|KeySpec|key_spec|keySpec)["']?\s*[:=]\s*["']?(RSA(?:_\d{4})?|ECDSA|EC|ECC_NIST_P(?:256|384|521)|ECC_SECG_P256K1|ED25519|DSA)\b/gi, n: "Konfigurasi kunci", p: m => cfgParam(m[1]) },
   { a: "EC", re: /\b(?:ecdsa_curve|crv|curve|namedCurve)["']?\s*[:=]\s*["']?(P-?(?:256|384|521)|secp256k1|secp256r1|secp384r1|prime256v1)\b/gi, n: "Kurva di konfigurasi", p: m => normCurve(m[1]) },
-  { a: m => /sha1/i.test(m[0]) ? "SHA1" : "MD5", re: /\bOPENSSL_ALGO_(?:SHA1|MD5)\b|\bopenssl\b[^\n]*?\s-(?:sha1|md5)\b/g, n: "OpenSSL: hash" },
+  { a: m => (/sha1/i.test(m[0]) ? "SHA1" : "MD5"), re: /\bOPENSSL_ALGO_(?:SHA1|MD5)\b|\bopenssl\b[^\n]*?\s-(?:sha1|md5)\b/g, n: "OpenSSL: hash" },
   { a: m => ({ des3: "TDES", "des-ede3": "TDES", "des-ede3-cbc": "TDES", des: "DES", "des-cbc": "DES", "des-ecb": "DES", rc4: "RC4" })[m[1].toLowerCase()], re: /\bopenssl\s+enc\b[^\n]*?\s-(des3|des-ede3(?:-cbc)?|des(?:-cbc|-ecb)?|rc4)\b/gi, n: "openssl enc" },
-  { a: m => /ECB/i.test(m[1]) ? "ECB" : null, re: /\bopenssl\s+enc\b[^\n]*?\s-(aes-\d+-ecb)\b/gi, n: "openssl enc" },
+  { a: m => (/ECB/i.test(m[1]) ? "ECB" : null), re: /\bopenssl\s+enc\b[^\n]*?\s-(aes-\d+-ecb)\b/gi, n: "openssl enc" },
   { a: "MD5", re: /\b(?:hashlib\.md5|MD5\.Create|md5\.(?:New|Sum)|Digest::MD5|CryptoJS\.MD5|DigestUtils\.md5(?:Hex)?)\b|\bcreateHash\s*\(\s*['"`]md5['"`]|\bMessageDigest\.getInstance\s*\(\s*"MD5"|(?<![\w$.>])md5\s*\(/gi, n: "MD5" },
   { a: "SHA1", re: /\b(?:hashlib\.sha1|SHA1\.Create|sha1\.(?:New|Sum)|Digest::SHA1|CryptoJS\.SHA1|DigestUtils\.sha1(?:Hex)?)\b|\bcreateHash\s*\(\s*['"`]sha-?1['"`]|\bMessageDigest\.getInstance\s*\(\s*"SHA-?1"|(?<![\w$.>])sha1\s*\(|\becdsa-with-SHA1\b/gi, n: "SHA-1" },
-  { a: m => /3|ede|triple/i.test(m[0]) ? "TDES" : "DES", re: /\b(?:DES3|DES)\.new\s*\(|\bdes\.New(?:TripleDES)?Cipher\s*\(|\b(?:TripleDES|DES)CryptoServiceProvider\b|\bCryptoJS\.(?:TripleDES|DES)\b|\balgorithms\.TripleDES\b|['"`]des(?:-ede3?)?(?:-(?:cbc|ecb|cfb|ofb|cfb8))?['"`]/gi, n: "DES atau 3DES" },
+  { a: m => (/3|ede|triple/i.test(m[0]) ? "TDES" : "DES"), re: /\b(?:DES3|DES)\.new\s*\(|\bdes\.New(?:TripleDES)?Cipher\s*\(|\b(?:TripleDES|DES)CryptoServiceProvider\b|\bCryptoJS\.(?:TripleDES|DES)\b|\balgorithms\.TripleDES\b|['"`]des(?:-ede3?)?(?:-(?:cbc|ecb|cfb|ofb|cfb8))?['"`]/gi, n: "DES atau 3DES" },
   { a: "RC4", re: /\b(?:ARC4\.new|algorithms\.ARC4|rc4\.NewCipher|CryptoJS\.RC4)\b|['"`](?:rc4|arcfour)['"`]/gi, n: "RC4" },
   { a: "ECB", re: /\bMODE_ECB\b|\bmodes\.ECB\s*\(|['"`]aes-(?:128|192|256)-ecb['"`]|\bCipherMode\.ECB\b|\bNewECB(?:En|De)crypter\b/gi, n: "Mode ECB" },
   { a: "HYBRID_TLS", re: /\b(?:X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024)\b/gi, n: "Pertukaran kunci TLS hibrida", p: m => m[0] },
@@ -519,7 +831,11 @@ const QRULES = [
 for (const r of QRULES) r.c = r.c || "ditemukan";
 
 /* --- TLS configuration lines: versions, cipher suites, key-exchange groups --- */
-const PROTO = t => { const u = t.replace(/^[+]/, "").replace(/_method$/i, "").replace(/_/g, ".").toUpperCase(); return /^SSLV[23]$|^SSL30$|^SSL$/.test(u) ? "SSL3" : /^TLSV1(\.0)?$|^TLS10$/.test(u) ? "TLS10" : /^TLSV1\.1$|^TLS11$/.test(u) ? "TLS11" : null; };
+const PROTO = t => {
+  const u = t.replace(/^[+]/, "").replace(/_method$/i, "").replace(/_/g, ".").toUpperCase();
+  return /^SSLV[23]$|^SSL30$|^SSL$/.test(u) ? "SSL3" : /^TLSV1(\.0)?$|^TLS10$/.test(u) ? "TLS10" : /^TLSV1\.1$|^TLS11$/.test(u) ? "TLS11" : null;
+};
+
 function tlsLine(line) {
   const out = [], put = (a, n, c = "ditemukan", p) => a && out.push({ a, n, c, p });
   let m;
@@ -529,7 +845,7 @@ function tlsLine(line) {
     for (const t of m[1].trim().split(/\s+/)) {
       const tt = t.replace(/^[+-]/, "").toLowerCase();
       const set = tt === "all" ? ["tlsv1", "tlsv1.1", "tlsv1.2", "tlsv1.3"] : [tt];
-      set.forEach(x => t.startsWith("-") ? on.delete(x) : on.add(x));
+      set.forEach(x => (t.startsWith("-") ? on.delete(x) : on.add(x)));
     }
     for (const x of on) put(PROTO(x), "Apache SSLProtocol");
   }
@@ -548,7 +864,8 @@ function tlsLine(line) {
     if (kx) put(/^EC/.test(kx) ? "ECDH" : "DH", "Pertukaran kunci di cipher suite TLS 1.2", "mungkin");
     put(au === "RSA" ? "RSA" : au === "ECDSA" ? "ECDSA" : "DSA", "Autentikasi di cipher suite TLS 1.2", "mungkin");
     if (/RC4/.test(ci)) put("RC4", "Cipher suite");
-    if (/3DES|DES_EDE/.test(ci)) put("TDES", "Cipher suite"); else if (/(^|_)DES_/.test(ci)) put("DES", "Cipher suite");
+    if (/3DES|DES_EDE/.test(ci)) put("TDES", "Cipher suite");
+    else if (/(^|_)DES_/.test(ci)) put("DES", "Cipher suite");
     if (/^NULL|EXPORT/.test(ci)) put("WEAKSUITE", "Cipher suite");
     if (/_MD5$/.test(ci)) put("MD5", "Cipher suite (MAC)");
   }
@@ -578,19 +895,85 @@ function tlsLine(line) {
 
 /* --- dependencies named in manifest files --- */
 const DEPS = {
-  npm: [["node-forge", "DEP", "RSA dan sertifikat"], ["jsencrypt", "DEP", "RSA"], ["node-rsa", "DEP", "RSA"], ["elliptic", "DEP", "kurva eliptik"], ["secp256k1", "DEP", "kurva secp256k1"], ["@noble/curves", "DEP", "kurva eliptik"], ["@noble/secp256k1", "DEP", "kurva secp256k1"], ["@noble/ed25519", "DEP", "Ed25519"], ["tweetnacl", "DEP", "Ed25519 dan X25519"], ["libsodium-wrappers", "DEP", "Ed25519 dan X25519"], ["jsonwebtoken", "DEP", "JWT; RS256 atau ES256 rentan kuantum, HS256 tidak"], ["jose", "DEP", "JWT dan JWE"], ["ethers", "DEP", "kurva secp256k1 (dompet kripto)"], ["web3", "DEP", "kurva secp256k1 (dompet kripto)"], ["bitcoinjs-lib", "DEP", "kurva secp256k1 (dompet kripto)"], ["ssh2", "DEP", "SSH"], ["openpgp", "DEP", "PGP"], ["@noble/post-quantum", "PQLIB", "ML-KEM, ML-DSA, SLH-DSA"], ["mlkem", "PQLIB", "ML-KEM"], ["crystals-kyber", "PQLIB", "Kyber versi draf"]],
-  pip: [["pycryptodome", "DEP", "RSA, ECC, dan lainnya"], ["pycryptodomex", "DEP", "RSA, ECC, dan lainnya"], ["rsa", "DEP", "RSA"], ["ecdsa", "DEP", "ECDSA"], ["pynacl", "DEP", "Ed25519 dan X25519"], ["paramiko", "DEP", "SSH"], ["pyjwt", "DEP", "JWT; RS256 atau ES256 rentan kuantum, HS256 tidak"], ["python-jose", "DEP", "JWT"], ["web3", "DEP", "kurva secp256k1 (dompet kripto)"], ["eth-account", "DEP", "kurva secp256k1 (dompet kripto)"], ["bitcoinlib", "DEP", "kurva secp256k1 (dompet kripto)"], ["fastecdsa", "DEP", "ECDSA"], ["liboqs-python", "PQLIB", "Open Quantum Safe"], ["pqcrypto", "PQLIB", "algoritma pascakuantum"]],
-  go: [["github.com/btcsuite/btcd/btcec", "DEP", "kurva secp256k1"], ["github.com/ethereum/go-ethereum", "DEP", "kurva secp256k1 (dompet kripto)"], ["github.com/golang-jwt/jwt", "DEP", "JWT"], ["github.com/cloudflare/circl", "PQLIB", "ML-KEM, ML-DSA, dan lainnya"]],
-  maven: [["jjwt", "DEP", "JWT"], ["jjwt-api", "DEP", "JWT"], ["nimbus-jose-jwt", "DEP", "JWT dan JWE"]],
-  composer: [["phpseclib/phpseclib", "DEP", "RSA, ECC, dan SSH"], ["firebase/php-jwt", "DEP", "JWT"], ["lcobucci/jwt", "DEP", "JWT"]],
-  gem: [["jwt", "DEP", "JWT"], ["rbnacl", "DEP", "Ed25519 dan X25519"], ["ed25519", "DEP", "Ed25519"]],
-  cargo: [["rsa", "DEP", "RSA"], ["p256", "DEP", "kurva P-256"], ["k256", "DEP", "kurva secp256k1"], ["ed25519-dalek", "DEP", "Ed25519"], ["x25519-dalek", "DEP", "X25519"], ["secp256k1", "DEP", "kurva secp256k1"], ["ml-kem", "PQLIB", "ML-KEM"], ["pqcrypto", "PQLIB", "algoritma pascakuantum"], ["oqs", "PQLIB", "Open Quantum Safe"]]
+  npm: [
+    ["node-forge", "DEP", "RSA dan sertifikat"],
+    ["jsencrypt", "DEP", "RSA"],
+    ["node-rsa", "DEP", "RSA"],
+    ["elliptic", "DEP", "kurva eliptik"],
+    ["secp256k1", "DEP", "kurva secp256k1"],
+    ["@noble/curves", "DEP", "kurva eliptik"],
+    ["@noble/secp256k1", "DEP", "kurva secp256k1"],
+    ["@noble/ed25519", "DEP", "Ed25519"],
+    ["tweetnacl", "DEP", "Ed25519 dan X25519"],
+    ["libsodium-wrappers", "DEP", "Ed25519 dan X25519"],
+    ["jsonwebtoken", "DEP", "JWT; RS256 atau ES256 rentan kuantum, HS256 tidak"],
+    ["jose", "DEP", "JWT dan JWE"],
+    ["ethers", "DEP", "kurva secp256k1 (dompet kripto)"],
+    ["web3", "DEP", "kurva secp256k1 (dompet kripto)"],
+    ["bitcoinjs-lib", "DEP", "kurva secp256k1 (dompet kripto)"],
+    ["ssh2", "DEP", "SSH"],
+    ["openpgp", "DEP", "PGP"],
+    ["@noble/post-quantum", "PQLIB", "ML-KEM, ML-DSA, SLH-DSA"],
+    ["mlkem", "PQLIB", "ML-KEM"],
+    ["crystals-kyber", "PQLIB", "Kyber versi draf"]
+  ],
+  pip: [
+    ["pycryptodome", "DEP", "RSA, ECC, dan lainnya"],
+    ["pycryptodomex", "DEP", "RSA, ECC, dan lainnya"],
+    ["rsa", "DEP", "RSA"],
+    ["ecdsa", "DEP", "ECDSA"],
+    ["pynacl", "DEP", "Ed25519 dan X25519"],
+    ["paramiko", "DEP", "SSH"],
+    ["pyjwt", "DEP", "JWT; RS256 atau ES256 rentan kuantum, HS256 tidak"],
+    ["python-jose", "DEP", "JWT"],
+    ["web3", "DEP", "kurva secp256k1 (dompet kripto)"],
+    ["eth-account", "DEP", "kurva secp256k1 (dompet kripto)"],
+    ["bitcoinlib", "DEP", "kurva secp256k1 (dompet kripto)"],
+    ["fastecdsa", "DEP", "ECDSA"],
+    ["liboqs-python", "PQLIB", "Open Quantum Safe"],
+    ["pqcrypto", "PQLIB", "algoritma pascakuantum"]
+  ],
+  go: [
+    ["github.com/btcsuite/btcd/btcec", "DEP", "kurva secp256k1"],
+    ["github.com/ethereum/go-ethereum", "DEP", "kurva secp256k1 (dompet kripto)"],
+    ["github.com/golang-jwt/jwt", "DEP", "JWT"],
+    ["github.com/cloudflare/circl", "PQLIB", "ML-KEM, ML-DSA, dan lainnya"]
+  ],
+  maven: [
+    ["jjwt", "DEP", "JWT"],
+    ["jjwt-api", "DEP", "JWT"],
+    ["nimbus-jose-jwt", "DEP", "JWT dan JWE"]
+  ],
+  composer: [
+    ["phpseclib/phpseclib", "DEP", "RSA, ECC, dan SSH"],
+    ["firebase/php-jwt", "DEP", "JWT"],
+    ["lcobucci/jwt", "DEP", "JWT"]
+  ],
+  gem: [
+    ["jwt", "DEP", "JWT"],
+    ["rbnacl", "DEP", "Ed25519 dan X25519"],
+    ["ed25519", "DEP", "Ed25519"]
+  ],
+  cargo: [
+    ["rsa", "DEP", "RSA"],
+    ["p256", "DEP", "kurva P-256"],
+    ["k256", "DEP", "kurva secp256k1"],
+    ["ed25519-dalek", "DEP", "Ed25519"],
+    ["x25519-dalek", "DEP", "X25519"],
+    ["secp256k1", "DEP", "kurva secp256k1"],
+    ["ml-kem", "PQLIB", "ML-KEM"],
+    ["pqcrypto", "PQLIB", "algoritma pascakuantum"],
+    ["oqs", "PQLIB", "Open Quantum Safe"]
+  ]
 };
-const reEsc = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\/* __CEK_BOCOR_ENGINE__ */");
+
 function manifestOf(path) {
-  const f = path.split("/").pop().toLowerCase();
+  const f = String(path).replace(/\\/g, "/").split("/").pop().toLowerCase();
   if (f === "package.json") return ["npm", n => new RegExp(`"${reEsc(n)}"\\s*:\\s*"`)];
-  if (/^requirements.*\.txt$|^pipfile$|^pyproject\.toml$|^setup\.cfg$/.test(f)) return ["pip", n => new RegExp(`^\\s*["']?${reEsc(n)}\\s*(?:[<>=!~;\\[\\s"',]|$)`, "i")];
+  if (/^requirements.*\.txt$|^pipfile$|^pyproject\.toml$|^setup\.cfg$/.test(f))
+    return ["pip", n => new RegExp(`^\\s*["']?${reEsc(n)}\\s*(?:[<>=!~;\\[\\s"',]|$)`, "i")];
   if (f === "go.mod") return ["go", n => new RegExp(`^\\s*(?:require\\s+)?${reEsc(n)}(?:/v\\d+)?\\s+v`)];
   if (f === "pom.xml") return ["maven", n => new RegExp(`<artifactId>${reEsc(n)}</artifactId>`)];
   if (/^build\.gradle(\.kts)?$/.test(f)) return ["maven", n => new RegExp(`['"][\\w.-]+:${reEsc(n)}:`)];
@@ -600,117 +983,107 @@ function manifestOf(path) {
   return null;
 }
 
-/* --- minimal DER reader for certificates and keys (never shows key material) --- */
-function derAt(b, p) {
-  const tag = b[p]; let len = b[p + 1], s = p + 2;
-  if (len === undefined) throw new Error("der");
-  if (len & 0x80) { const n = len & 0x7f; if (!n || n > 4) throw new Error("der"); len = 0; for (let i = 0; i < n; i++) len = len * 256 + b[s++]; }
-  if (s + len > b.length) throw new Error("der");
-  return { tag, start: s, end: s + len };
-}
-function derKids(b, node) { const out = []; let p = node.start; while (p < node.end) { const c = derAt(b, p); out.push(c); p = c.end; } return out; }
-function derOid(b, node) {
-  const x = b.subarray(node.start, node.end), parts = [Math.floor(x[0] / 40), x[0] % 40]; let v = 0;
-  for (let i = 1; i < x.length; i++) { v = v * 128 + (x[i] & 0x7f); if (!(x[i] & 0x80)) { parts.push(v); v = 0; } }
-  return parts.join(".");
-}
-function intBits(b, node) { let s = node.start; while (s < node.end && b[s] === 0) s++; if (s >= node.end) return 0; let bits = (node.end - s) * 8, top = b[s]; while (!(top & 0x80)) { bits--; top = (top << 1) & 0xff; } return bits; }
-const KEY_OIDS = { "1.2.840.113549.1.1.1": "RSA", "1.2.840.113549.1.1.10": "RSA", "1.2.840.10045.2.1": "EC", "1.3.101.112": "Ed25519", "1.3.101.113": "Ed448", "1.3.101.110": "X25519", "1.3.101.111": "X448", "1.2.840.10040.4.1": "DSA", "1.2.840.113549.1.3.1": "DH", "1.2.840.10046.2.1": "DH" };
-const PQ_OIDS = { "2.16.840.1.101.3.4.3.17": ["MLDSA", "44"], "2.16.840.1.101.3.4.3.18": ["MLDSA", "65"], "2.16.840.1.101.3.4.3.19": ["MLDSA", "87"], "2.16.840.1.101.3.4.4.1": ["MLKEM", "512"], "2.16.840.1.101.3.4.4.2": ["MLKEM", "768"], "2.16.840.1.101.3.4.4.3": ["MLKEM", "1024"] };
-for (let i = 20; i <= 31; i++) PQ_OIDS["2.16.840.1.101.3.4.3." + i] = ["SLHDSA", null];
-const CURVE_OIDS = { "1.2.840.10045.3.1.7": "P-256", "1.3.132.0.34": "P-384", "1.3.132.0.35": "P-521", "1.3.132.0.10": "secp256k1", "1.3.36.3.3.2.8.1.1.7": "brainpoolP256r1" };
-const SIG_HASH = { "1.2.840.113549.1.1.5": "SHA1", "1.2.840.113549.1.1.4": "MD5", "1.2.840.10045.4.1": "SHA1", "1.2.840.10040.4.3": "SHA1" };
-const SIG_NAME = { "1.2.840.113549.1.1.5": "SHA-1 dengan RSA", "1.2.840.113549.1.1.4": "MD5 dengan RSA", "1.2.840.113549.1.1.11": "SHA-256 dengan RSA", "1.2.840.113549.1.1.12": "SHA-384 dengan RSA", "1.2.840.113549.1.1.13": "SHA-512 dengan RSA", "1.2.840.113549.1.1.10": "RSA-PSS", "1.2.840.10045.4.1": "SHA-1 dengan ECDSA", "1.2.840.10045.4.3.2": "SHA-256 dengan ECDSA", "1.2.840.10045.4.3.3": "SHA-384 dengan ECDSA", "1.2.840.10045.4.3.4": "SHA-512 dengan ECDSA", "1.3.101.112": "Ed25519", "1.2.840.10040.4.3": "SHA-1 dengan DSA", "2.16.840.1.101.3.4.3.17": "ML-DSA-44", "2.16.840.1.101.3.4.3.18": "ML-DSA-65", "2.16.840.1.101.3.4.3.19": "ML-DSA-87" };
-function algIdInfo(b, algNode) {
-  const k = derKids(b, algNode), oid = derOid(b, k[0]);
-  if (PQ_OIDS[oid]) return { algo: PQ_OIDS[oid][0], param: PQ_OIDS[oid][1], oid };
-  const algo = KEY_OIDS[oid] || null;
-  const param = algo === "EC" && k[1] && k[1].tag === 0x06 ? (CURVE_OIDS[derOid(b, k[1])] || derOid(b, k[1])) : null;
-  return { algo, param, oid };
-}
-function spkiInfo(b, spki) {
-  const k = derKids(b, spki), info = algIdInfo(b, k[0]);
-  if (info.algo === "RSA") { const inner = derAt(b, k[1].start + 1), ik = derKids(b, inner); info.bits = intBits(b, ik[0]); info.param = String(info.bits); }
-  return info;
-}
-function parseCert(b) {
-  const root = derAt(b, 0), k = derKids(b, root), tbs = derKids(b, k[0]); let i = tbs[0].tag === 0xA0 ? 1 : 0;
-  const key = spkiInfo(b, tbs[i + 5]), sig = derOid(b, derKids(b, k[1])[0]);
-  return { key, sig, sigName: SIG_NAME[sig] || sig, weakHash: SIG_HASH[sig] || null };
-}
-function parseCsr(b) { const root = derAt(b, 0), info = derKids(b, derKids(b, root)[0]); return { key: spkiInfo(b, info[2]) }; }
-function parsePkcs8(b) {
-  const k = derKids(b, derAt(b, 0)), info = algIdInfo(b, k[1]);
-  if (info.algo === "RSA") { const rk = derKids(b, derAt(b, k[2].start)); info.bits = intBits(b, rk[1]); info.param = String(info.bits); }
-  return info;
-}
-function parsePkcs1(b) { const k = derKids(b, derAt(b, 0)), bits = Math.max(intBits(b, k[0]), k[1] ? intBits(b, k[1]) : 0); return { algo: "RSA", bits, param: String(bits) }; }
-function parseEcPriv(b) {
-  const k = derKids(b, derAt(b, 0)), p = k.find(x => x.tag === 0xA0);
-  const curve = p ? (CURVE_OIDS[derOid(b, derKids(b, p)[0])] || null) : null;
-  return { algo: "EC", param: curve };
-}
-const b64 = s => Uint8Array.from(atob(s.replace(/[^A-Za-z0-9+/=]/g, "")), c => c.charCodeAt(0));
-
 /* --- one quantum-mode run --- */
-function newRunQ() { return { q: [], idx: new Map(), byLine: new Map(), files: 0, skipped: { folders: 0, binary: 0, large: 0 } }; }
+function newRunQ() {
+  return { q: [], idx: new Map(), byLine: new Map(), files: 0, skipped: { folders: 0, binary: 0, large: 0 } };
+}
+
 /* The line shown under a finding. Secrets are masked like in leak mode, the body of any PEM block and any long
    base64 run are hidden entirely, so key material never reaches the screen. */
 function snippet(line) {
   let s = line.trim();
   s = s.replace(/(-----BEGIN [A-Z0-9 ]+-----)[\s\S]*?(?:-----END [A-Z0-9 ]+-----|$)/g, "$1 [isi disembunyikan]");
   s = s.replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, "[data panjang disembunyikan]");
-  for (const r of RULES.concat(LOOSE)) s = s.replace(new RegExp(r.re.source, r.re.flags), (...m) => { const sec = r.group ? m[r.group] : m[0]; return typeof sec === "string" && sec ? m[0].replace(sec, mask(sec)) : m[0]; });
+  for (const r of RULES.concat(LOOSE)) {
+    s = s.replace(new RegExp(r.re.source, r.re.flags), (...m) => {
+      const sec = r.group ? m[r.group] : m[0];
+      return typeof sec === "string" && sec ? m[0].replace(sec, mask(sec)) : m[0];
+    });
+  }
   return s.length > 160 ? s.slice(0, 157) + "…" : s;
 }
+
 function inComment(line, idx) {
   if (/^\s*(?:\/\/|#(?!include|define|!|\[)|\*|\/\*|<!--|--\s|;|REM\b)/i.test(line)) return true;
   const before = line.slice(0, idx);
   return /(?:^|[^:"'\\])\/\/|(?:^|\s)#\s/.test(before);
 }
+
 /* Adds a finding once per (file, line, algorithm, parameter). A plain "EC" finding gives way to ECDSA or ECDH found
    on the same line, since those say more about the same use. */
 function addQ(run, f) {
   const k = [f.path, f.line, f.algo, f.param || ""].join("\u0000"), same = run.idx.get(k);
-  if (same) { if (CONF_RANK[f.conf] > CONF_RANK[same.conf]) Object.assign(same, f); return same; }
+  if (same) {
+    if (CONF_RANK[f.conf] > CONF_RANK[same.conf]) Object.assign(same, f);
+    return same;
+  }
   const lk = f.path + "\u0000" + f.line, onLine = run.byLine.get(lk) || [];
   const kin = onLine.find(x => x.algo === f.algo && (!x.param || !f.param));
   if (kin) {
-    if (!kin.param && f.param) { run.idx.delete([kin.path, kin.line, kin.algo, ""].join("\u0000")); kin.param = f.param; run.idx.set(k, kin); }
+    if (!kin.param && f.param) {
+      run.idx.delete([kin.path, kin.line, kin.algo, ""].join("\u0000"));
+      kin.param = f.param;
+      run.idx.set(k, kin);
+    }
     if (CONF_RANK[f.conf] > CONF_RANK[kin.conf]) Object.assign(kin, f, { param: kin.param });
     return kin;
   }
-  if (f.algo === "EC") { const more = onLine.find(x => x.algo === "ECDSA" || x.algo === "ECDH"); if (more) return more; }
+  if (f.algo === "EC") {
+    const more = onLine.find(x => x.algo === "ECDSA" || x.algo === "ECDH");
+    if (more) return more;
+  }
   if (f.algo === "ECDSA" || f.algo === "ECDH") {
     const plain = onLine.find(x => x.algo === "EC");
     if (plain) {
       run.idx.delete([plain.path, plain.line, plain.algo, plain.param || ""].join("\u0000"));
-      Object.assign(plain, f, { param: f.param || plain.param, conf: CONF_RANK[plain.conf] > CONF_RANK[f.conf] ? plain.conf : f.conf });
+      Object.assign(plain, f, {
+        param: f.param || plain.param,
+        conf: CONF_RANK[plain.conf] > CONF_RANK[f.conf] ? plain.conf : f.conf
+      });
       run.idx.set([plain.path, plain.line, plain.algo, plain.param || ""].join("\u0000"), plain);
       return plain;
     }
   }
-  run.idx.set(k, f); onLine.push(f); run.byLine.set(lk, onLine); run.q.push(f); return f;
+  run.idx.set(k, f);
+  onLine.push(f);
+  run.byLine.set(lk, onLine);
+  run.q.push(f);
+  return f;
 }
+
 const HYBRID_RE = /X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|mlkem768x25519|sntrup761x25519/i;
 const CLASSIC_KEX = new Set(["X25519", "X448", "ECDH", "DH"]);
+
 function scanTextQ(run, text, path) {
-  const doc = /\.(md|markdown|txt|rst|adoc|org)$/i.test(path), lines = text.split(/\r?\n/), man = manifestOf(path);
+  const normPath = String(path).replace(/\\/g, "/");
+  const doc = /\.(md|markdown|txt|rst|adoc|org)$/i.test(normPath), lines = text.split(/\r?\n/), man = manifestOf(normPath);
   let lastRsaGen = null, inPem = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     /* lines inside a PEM block are key or certificate data; scanPem reads those, the line rules never look at them */
-    if (inPem) { if (/-----END [A-Z0-9 ]+-----/.test(line)) inPem = false; continue; }
-    if (/^\s*-----BEGIN [A-Z0-9 ]+-----\s*$/.test(line)) { inPem = true; continue; }
+    if (inPem) {
+      if (/-----END [A-Z0-9 ]+-----/.test(line)) inPem = false;
+      continue;
+    }
+    if (/^\s*-----BEGIN [A-Z0-9 ]+-----\s*$/.test(line)) {
+      inPem = true;
+      continue;
+    }
     if (line.length < 3 || line.length > 20000) continue;
     const ln = i + 1, hybrid = HYBRID_RE.test(line);
     let snip = null;
-    const base = () => ({ path, line: ln, snippet: snip === null ? (snip = snippet(line)) : snip, kind: "code" });
+    const base = () => ({ path: normPath, line: ln, snippet: snip === null ? (snip = snippet(line)) : snip, kind: "code" });
     const put = (algo, conf, note, param, idx = 0) => {
       if (!algo || !QA[algo]) return null;
       let c = conf, n = note;
-      if (c === "ditemukan" && (doc || inComment(line, idx))) { c = "mungkin"; n += doc ? " (di dokumentasi)" : " (di komentar)"; }
-      if (c === "ditemukan" && hybrid && CLASSIC_KEX.has(algo)) { c = "mungkin"; n += " (cadangan untuk klien lama, di samping hibrida)"; }
+      if (c === "ditemukan" && (doc || inComment(line, idx))) {
+        c = "mungkin";
+        n += doc ? " (di dokumentasi)" : " (di komentar)";
+      }
+      if (c === "ditemukan" && hybrid && CLASSIC_KEX.has(algo)) {
+        c = "mungkin";
+        n += " (cadangan untuk klien lama, di samping hibrida)";
+      }
       return addQ(run, { ...base(), algo, conf: c, note: n, param: param || null });
     };
     for (const r of QRULES) {
@@ -721,7 +1094,10 @@ function scanTextQ(run, text, path) {
         for (const a of algos) {
           let param = r.p ? r.p(m) : null;
           if (!param && r.cv && QA[a] && QA[a].cat === "rentan" && !/25519|448/.test(a)) param = curveOf(line);
-          if (!param && a === "RSA" && r.sz) { const s = rsaSize(line); if (s) param = String(s); }
+          if (!param && a === "RSA" && r.sz) {
+            const s = rsaSize(line);
+            if (s) param = String(s);
+          }
           const f = put(a, r.c, r.n, param, m.index);
           if (a === "RSA" && param && +param < 2048) put("RSA_SMALL", "ditemukan", "Ukuran kunci " + param + " bit", param, m.index);
           if (a === "RSA" && r.java && /KeyPairGenerator/.test(m[0])) lastRsaGen = f;
@@ -737,17 +1113,22 @@ function scanTextQ(run, text, path) {
     for (const t of tlsLine(line)) put(t.a, t.c, t.n, t.p);
     if (man) {
       const [eco, mk] = man;
-      for (const [name, algo, what] of DEPS[eco]) if (mk(name).test(line)) addQ(run, { ...base(), algo, conf: "vendor", note: `${name}: ${what}`, param: null, kind: "dep" });
+      for (const [name, algo, what] of DEPS[eco]) {
+        if (mk(name).test(line)) addQ(run, { ...base(), algo, conf: "vendor", note: `${name}: ${what}`, param: null, kind: "dep" });
+      }
     }
   }
-  scanPem(run, text, path);
+  scanPem(run, text, normPath);
 }
+
 function scanPem(run, text, path) {
+  const normPath = String(path).replace(/\\/g, "/");
   if (!text.includes("-----BEGIN ")) return;
   const re = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g;
   for (const m of text.matchAll(re)) {
     const type = m[1], body = m[2].replace(/\\[nr]/g, "\n"), line = text.slice(0, m.index).split("\n").length;
-    const key = (algo, conf, note, param, extra = {}) => addQ(run, { path, line, snippet: `-----BEGIN ${type}-----`, kind: "key", algo, conf, note, param: param || null, ...extra });
+    const key = (algo, conf, note, param, extra = {}) =>
+      addQ(run, { path: normPath, line, snippet: `-----BEGIN ${type}-----`, kind: "key", algo, conf, note, param: param || null, ...extra });
     if (/Proc-Type:\s*4,ENCRYPTED/.test(body) || type === "ENCRYPTED PRIVATE KEY") {
       const t = (type.match(/^(RSA|EC|DSA) PRIVATE KEY$/) || [])[1];
       if (t) key(t, "ditemukan", `Kunci privat ${t === "EC" ? "kurva eliptik" : t} terenkripsi. Jangan simpan di repo`);
@@ -763,39 +1144,227 @@ function scanPem(run, text, path) {
         } else key("KEY", "mungkin", "Sertifikat dengan algoritma kunci yang tidak dikenali (" + c.key.oid + ")");
         if (c.weakHash) key(c.weakHash, "ditemukan", `Sertifikat ditandatangani ${c.sigName}`, null, { kind: "cert" });
       } else if (type === "CERTIFICATE REQUEST" || type === "NEW CERTIFICATE REQUEST") {
-        const c = parseCsr(b64(body)); key(c.key.algo || "KEY", c.key.algo ? "ditemukan" : "mungkin", "Permintaan sertifikat (CSR)", c.key.param);
+        const c = parseCsr(b64(body));
+        key(c.key.algo || "KEY", c.key.algo ? "ditemukan" : "mungkin", "Permintaan sertifikat (CSR)", c.key.param);
       } else if (type === "PUBLIC KEY") {
-        const k = spkiInfo(b64(body), derAt(b64(body), 0)); key(k.algo || "KEY", k.algo ? "ditemukan" : "mungkin", "Kunci publik", k.param);
+        const raw = b64(body), k = spkiInfo(raw, derAt(raw, 0));
+        key(k.algo || "KEY", k.algo ? "ditemukan" : "mungkin", "Kunci publik", k.param);
         if (k.algo === "RSA" && k.bits < 2048) key("RSA_SMALL", "ditemukan", `Kunci publik RSA ${k.bits} bit`, String(k.bits));
       } else if (type === "PRIVATE KEY") {
-        const k = parsePkcs8(b64(body)); key(k.algo || "KEY", k.algo ? "ditemukan" : "mungkin", "Kunci privat. Jangan simpan di repo", k.param);
+        const k = parsePkcs8(b64(body));
+        key(k.algo || "KEY", k.algo ? "ditemukan" : "mungkin", "Kunci privat. Jangan simpan di repo", k.param);
         if (k.algo === "RSA" && k.bits < 2048) key("RSA_SMALL", "ditemukan", `Kunci privat RSA ${k.bits} bit`, String(k.bits));
       } else if (type === "RSA PRIVATE KEY" || type === "RSA PUBLIC KEY") {
-        const k = parsePkcs1(b64(body)); key("RSA", "ditemukan", type === "RSA PRIVATE KEY" ? "Kunci privat RSA. Jangan simpan di repo" : "Kunci publik RSA", k.param);
+        const k = parsePkcs1(b64(body));
+        key("RSA", "ditemukan", type === "RSA PRIVATE KEY" ? "Kunci privat RSA. Jangan simpan di repo" : "Kunci publik RSA", k.param);
         if (k.bits < 2048) key("RSA_SMALL", "ditemukan", `Kunci RSA ${k.bits} bit`, String(k.bits));
       } else if (type === "EC PRIVATE KEY") {
-        const k = parseEcPriv(b64(body)); key("EC", "ditemukan", "Kunci privat kurva eliptik. Jangan simpan di repo", k.param);
+        const k = parseEcPriv(b64(body));
+        key("EC", "ditemukan", "Kunci privat kurva eliptik. Jangan simpan di repo", k.param);
       } else if (type === "EC PARAMETERS") {
-        const b = b64(body), node = derAt(b, 0); key("EC", "ditemukan", "Parameter kurva eliptik", node.tag === 0x06 ? (CURVE_OIDS[derOid(b, node)] || null) : null);
-      } else if (type === "DSA PRIVATE KEY") key("DSA", "ditemukan", "Kunci privat DSA. Jangan simpan di repo");
-      else if (type === "DH PARAMETERS" || type === "X9.42 DH PARAMETERS") key("DH", "ditemukan", "Parameter Diffie-Hellman");
-      else if (type === "OPENSSH PRIVATE KEY") {
-        const s = new TextDecoder("latin1").decode(b64(body)), t = (s.match(/ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|ssh-dss/) || [])[0];
+        const b = b64(body), node = derAt(b, 0);
+        key("EC", "ditemukan", "Parameter kurva eliptik", node.tag === 0x06 ? CURVE_OIDS[derOid(b, node)] || null : null);
+      } else if (type === "DSA PRIVATE KEY") {
+        key("DSA", "ditemukan", "Kunci privat DSA. Jangan simpan di repo");
+      } else if (type === "DH PARAMETERS" || type === "X9.42 DH PARAMETERS") {
+        key("DH", "ditemukan", "Parameter Diffie-Hellman");
+      } else if (type === "OPENSSH PRIVATE KEY") {
+        const s = new TextDecoder("latin1").decode(b64(body));
+        const t = (s.match(/ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|ssh-dss/) || [])[0];
         key(t ? sshAlgo(t) : "KEY", t ? "ditemukan" : "mungkin", "Kunci privat OpenSSH. Jangan simpan di repo", t && /ecdsa/.test(t) ? normCurve(t.slice(-8)) : null);
-      } else if (/^PGP (PUBLIC|PRIVATE) KEY BLOCK$/.test(type)) key("KEY", "mungkin", "Kunci PGP, biasanya RSA atau EdDSA");
-    } catch (e) { key("KEY", "mungkin", "Isi " + type.toLowerCase() + " tidak bisa dibaca"); }
+      } else if (/^PGP (PUBLIC|PRIVATE) KEY BLOCK$/.test(type)) {
+        key("KEY", "mungkin", "Kunci PGP, biasanya RSA atau EdDSA");
+      }
+    } catch (e) {
+      key("KEY", "mungkin", "Isi " + type.toLowerCase() + " tidak bisa dibaca");
+    }
   }
 }
+
 function scanDerQ(run, bytes, path) {
+  const normPath = String(path).replace(/\\/g, "/");
   try {
     const c = parseCert(bytes);
-    if (c.key.algo) addQ(run, { path, line: 0, snippet: "(berkas biner DER)", kind: "cert", algo: c.key.algo, conf: "ditemukan", note: `Sertifikat X.509 (DER), ditandatangani ${c.sigName}`, param: c.key.param || null });
-    if (c.key.algo === "RSA" && c.key.bits < 2048) addQ(run, { path, line: 0, snippet: "(berkas biner DER)", kind: "cert", algo: "RSA_SMALL", conf: "ditemukan", note: `Sertifikat dengan kunci RSA ${c.key.bits} bit`, param: String(c.key.bits) });
-    if (c.weakHash) addQ(run, { path, line: 0, snippet: "(berkas biner DER)", kind: "cert", algo: c.weakHash, conf: "ditemukan", note: `Sertifikat ditandatangani ${c.sigName}`, param: null });
+    if (c.key.algo) addQ(run, { path: normPath, line: 0, snippet: "(berkas biner DER)", kind: "cert", algo: c.key.algo, conf: "ditemukan", note: `Sertifikat X.509 (DER), ditandatangani ${c.sigName}`, param: c.key.param || null });
+    if (c.key.algo === "RSA" && c.key.bits < 2048) addQ(run, { path: normPath, line: 0, snippet: "(berkas biner DER)", kind: "cert", algo: "RSA_SMALL", conf: "ditemukan", note: `Sertifikat dengan kunci RSA ${c.key.bits} bit`, param: String(c.key.bits) });
+    if (c.weakHash) addQ(run, { path: normPath, line: 0, snippet: "(berkas biner DER)", kind: "cert", algo: c.weakHash, conf: "ditemukan", note: `Sertifikat ditandatangani ${c.sigName}`, param: null });
     return true;
-  } catch (e) { return false; }
+  } catch (e) {
+    return false;
+  }
 }
-const KEYSTORE_EXT = /\.(p12|pfx|jks|keystore|bks|kdb|p7b|p7c)$/i, DER_EXT = /\.(der|cer|crt)$/i;
+
+function groupsOf(run) {
+  const g = {};
+  for (const f of run.q) (g[f.algo] = g[f.algo] || []).push(f);
+  return g;
+}
+
+function reportTextQ(run) {
+  const tag = { lemah: "LEMAH ", rentan: "RENTAN", siap: "SIAP  " };
+  return [
+    "Inventaris kripto Cek Bocor (Mode Kuantum)",
+    ...run.q.map(f => `${tag[QA[f.algo].cat]}  ${QA[f.algo].label}${f.param ? " " + f.param : ""}  ${f.path}${f.line ? ":" + f.line : ""}  ${CONF[f.conf]}`)
+  ].join("\n");
+}
+
+const NQ = { MLKEM: { 512: 1, 768: 3, 1024: 5 }, MLDSA: { 44: 2, 65: 3, 87: 5 } };
+
+function uuid() {
+  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  const h = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+function cbom(run) {
+  /* One component per algorithm and parameter, with every place it was seen as evidence. Libraries named in
+     manifests are leads, not algorithms, so they stay in the CSV only. */
+  const comps = new Map(), slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  for (const f of run.q) {
+    if (f.kind === "dep" || f.algo === "DEP" || f.algo === "PQLIB") continue;
+    const A = QA[f.algo], key = f.algo + "|" + (f.param || "");
+    let c = comps.get(key);
+    if (!c) {
+      let props;
+      if (A.proto) props = { assetType: "protocol", protocolProperties: { type: f.algo === "SSL3" ? "other" : "tls", version: A.proto } };
+      else if (f.algo === "KEY" || f.algo === "KEYSTORE") props = { assetType: "related-crypto-material", relatedCryptoMaterialProperties: { type: f.algo === "KEY" ? "key" : "other" } };
+      else {
+        const ap = { primitive: A.prim || "unknown" };
+        if (f.param && /^(EC|ECDH|ECDSA)$/.test(f.algo)) ap.curve = f.param;
+        else if (f.param) ap.parameterSetIdentifier = String(f.param);
+        if (A.mode) ap.mode = A.mode;
+        let nq = 0;
+        if (A.cat === "siap") nq = NQ[f.algo] ? NQ[f.algo][f.param] : /^HYBRID/.test(f.algo) ? (/1024/.test(f.param || "") ? 5 : /768/.test(f.param || "") ? 3 : undefined) : undefined;
+        if (nq !== undefined) ap.nistQuantumSecurityLevel = nq;
+        props = { assetType: "algorithm", algorithmProperties: ap };
+        if (A.oid) props.oid = A.oid;
+      }
+      c = {
+        type: "cryptographic-asset",
+        "bom-ref": `crypto-${slug(f.algo + "-" + (f.param || ""))}-${comps.size + 1}`,
+        name: A.label + (f.param ? " " + f.param : ""),
+        cryptoProperties: props,
+        evidence: { occurrences: [] }
+      };
+      comps.set(key, c);
+    }
+    const o = { location: f.path };
+    if (f.line) o.line = f.line;
+    o.additionalContext = `${CONF[f.conf]}: ${f.note}`;
+    c.evidence.occurrences.push(o);
+  }
+  return {
+    $schema: "http://cyclonedx.org/schema/bom-1.6.schema.json",
+    bomFormat: "CycloneDX",
+    specVersion: "1.6",
+    serialNumber: "urn:uuid:" + uuid(),
+    version: 1,
+    metadata: {
+      timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      tools: {
+        components: [
+          {
+            type: "application",
+            name: "Cek Bocor",
+            version: VERSION,
+            externalReferences: [{ type: "website", url: "https://ripvnzz.github.io/cek-bocor/" }]
+          }
+        ]
+      }
+    },
+    components: [...comps.values()]
+  };
+}
+
+function csvOf(run) {
+  /* a cell starting with = + - @ could run as a formula in a spreadsheet, so it gets a leading apostrophe */
+  const q = s => {
+    let v = String(s == null ? "" : s);
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+    return `"${v.replace(/"/g, '""')}"`;
+  };
+  const cat = { lemah: "Lemah sekarang", rentan: "Rentan kuantum", siap: "Pascakuantum" };
+  return (
+    "\uFEFF" +
+    [
+      ["kategori", "algoritma atau protokol", "parameter", "keyakinan", "berkas", "baris", "catatan"].map(q).join(","),
+      ...run.q.map(f => [cat[QA[f.algo].cat], QA[f.algo].label, f.param, CONF[f.conf], f.path, f.line || "", f.note].map(q).join(","))
+    ].join("\r\n")
+  );
+}
+
+/* ---------- browser UI ---------- */
+let R = null, MODE = "bocor", RQ = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function scanFilesLeak(list) {
+  const run = newRun();
+  const out = $("out");
+  const counted = new Set();
+  out.innerHTML = `<p class="progress" id="prog">Memeriksa…</p>`;
+  for (let i = 0; i < list.length; i++) {
+    const { file, path } = list[i];
+    if (skipDir(path)) { const top = path.split("/").find(s => SKIP_DIRS.has(s)); if (!counted.has(top)) { counted.add(top); run.skipped.folders++; } continue; }
+    if (BINARY_EXT.test(path)) { run.skipped.binary++; continue; }
+    if (file.size > MAX_SIZE) { run.skipped.large++; continue; }
+    try {
+      const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+      if (head.includes(0)) { run.skipped.binary++; continue; }
+      scanText(run, await file.text(), path);
+      run.files++;
+    } catch (e) { run.skipped.binary++; }
+    if (i % 25 === 0) { $("prog").textContent = `Memeriksa ${i + 1} dari ${list.length} file…`; await new Promise(r => setTimeout(r)); }
+  }
+  finishChecks(run);
+  R = run;
+  report(run);
+}
+function scanFiles(list) { return MODE === "kuantum" ? scanFilesQ(list) : scanFilesLeak(list); }
+
+function report(run) {
+  const f = run.findings, danger = f.filter(x => x.sev === "bahaya").length, check = f.length - danger;
+  const kind = danger ? "bad" : check ? "warn" : "good";
+  const head = danger ? `${danger} kebocoran ditemukan` : check ? `${check} hal perlu dicek` : "Tidak ada kunci bocor yang ditemukan";
+  const sub = danger ? `Ada kunci atau password yang terbaca jelas${check ? `, plus ${check} hal lain yang perlu dicek` : ""}. Jangan upload proyek ini sebelum diperbaiki.`
+    : check ? "Tidak ada kunci yang jelas bocor, tapi ada yang sebaiknya kamu lihat sebentar."
+    : "Dari pola yang dikenali Cek Bocor, proyek ini terlihat bersih. Tetap ingat, ini bukan jaminan 100%.";
+  const groups = {};
+  f.slice().sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "bahaya" ? -1 : 1) || a.path.localeCompare(b.path) || a.line - b.line)
+    .forEach(x => (groups[x.path] = groups[x.path] || []).push(x));
+  const sk = run.skipped, skipText = [sk.folders && `${sk.folders} folder seperti node_modules atau .git`, sk.binary && `${sk.binary} file gambar atau biner`, sk.large && `${sk.large} file di atas 2 MB`].filter(Boolean).join(", ");
+  $("out").innerHTML = `
+  <section class="summary ${kind}">
+    <h2>${head}</h2>
+    <p>${sub}</p>
+    <div class="row">
+      ${f.length ? `<button class="primary" type="button" id="btnCopy">Salin laporan</button>` : ""}
+      <button class="ghost" type="button" id="btnAgain">Periksa proyek lain</button>
+    </div>
+  </section>
+  ${Object.entries(groups).map(([path, items]) => `
+  <section class="group"><h3>${esc(path)}</h3><ul>${items.map(x => `
+    <li class="find">
+      <div class="fhead"><span class="sev ${x.sev}">${x.sev === "bahaya" ? "Bahaya" : "Periksa"}</span><span class="fname">${esc(x.name)}</span>${x.line ? `<span class="ln">baris ${x.line}</span>` : ""}</div>
+      <code class="val">${esc(x.shown)}</code>
+      <details><summary>Cara memperbaiki</summary><p>${esc(x.fix)}</p></details>
+    </li>`).join("")}</ul></section>`).join("")}
+  ${f.length ? `<section class="next"><h2>Langkah setelah ini</h2><ol>
+    <li>Anggap setiap kunci berlabel Bahaya sudah bocor. Buat kunci baru di dashboard penyedianya, lalu matikan yang lama.</li>
+    <li>Simpan kunci di environment variable atau secret manager, bukan ditulis di kode.</li>
+    <li>Pastikan .env tercantum di .gitignore.</li>
+    <li>Kalau proyek ini sudah pernah di-push ke GitHub, menghapus kuncinya dari file saja tidak cukup, karena kunci tetap tersimpan di riwayat commit. Ganti kuncinya.</li>
+  </ol></section>` : ""}
+  <p class="skips">Diperiksa ${run.files} file${skipText ? `. Dilewati: ${skipText}` : ""}.</p>`;
+  $("out").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+
+let toastT = 0;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
+
 async function scanFilesQ(list) {
   const run = newRunQ(), out = $("out"), counted = new Set();
   out.innerHTML = `<p class="progress" id="prog">Memeriksa…</p>`;
@@ -822,17 +1391,12 @@ async function scanFilesQ(list) {
   reportQ(run);
 }
 
-/* --- report for quantum mode --- */
 const CAT_TEXT = {
   lemah: ["Lemah sekarang", "Perbaiki dulu. Yang ini bisa dibobol tanpa komputer kuantum."],
   rentan: ["Rentan kuantum", "Aman hari ini, tapi bisa dipecahkan komputer kuantum skala besar. Rencanakan migrasinya, mulai dari data yang harus rahasia paling lama."],
   siap: ["Sudah pascakuantum atau hibrida", "Bagus. Pastikan memakai versi standar NIST dan pustaka yang terawat."]
 };
-function groupsOf(run) {
-  const g = {};
-  for (const f of run.q) (g[f.algo] = g[f.algo] || []).push(f);
-  return g;
-}
+
 function reportQ(run) {
   const g = groupsOf(run), byCat = { lemah: [], rentan: [], siap: [] };
   for (const [algo, items] of Object.entries(g)) byCat[QA[algo].cat].push([algo, items]);
@@ -874,54 +1438,7 @@ function reportQ(run) {
   <p class="skips">Diperiksa ${run.files} file${skipText ? `. Dilewati: ${skipText}` : ""}. Label: Ditemukan berarti kodenya jelas memanggil algoritma itu, Mungkin berarti hanya disebut atau ada di komentar, Cek pustaka berarti datang dari daftar dependensi.</p>`;
   $("out").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 }
-function reportTextQ(run) {
-  const tag = { lemah: "LEMAH ", rentan: "RENTAN", siap: "SIAP  " };
-  return ["Inventaris kripto Cek Bocor (Mode Kuantum)", ...run.q.map(f => `${tag[QA[f.algo].cat]}  ${QA[f.algo].label}${f.param ? " " + f.param : ""}  ${f.path}${f.line ? ":" + f.line : ""}  ${CONF[f.conf]}`)].join("\n");
-}
-const NQ = { MLKEM: { 512: 1, 768: 3, 1024: 5 }, MLDSA: { 44: 2, 65: 3, 87: 5 } };
-function uuid() { if (crypto.randomUUID) return crypto.randomUUID(); const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = [...b].map(x => x.toString(16).padStart(2, "0")).join(""); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }
-function cbom(run) {
-  /* One component per algorithm and parameter, with every place it was seen as evidence. Libraries named in
-     manifests are leads, not algorithms, so they stay in the CSV only. */
-  const comps = new Map(), slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  for (const f of run.q) {
-    if (f.kind === "dep" || f.algo === "DEP" || f.algo === "PQLIB") continue;
-    const A = QA[f.algo], key = f.algo + "|" + (f.param || "");
-    let c = comps.get(key);
-    if (!c) {
-      let props;
-      if (A.proto) props = { assetType: "protocol", protocolProperties: { type: f.algo === "SSL3" ? "other" : "tls", version: A.proto } };
-      else if (f.algo === "KEY" || f.algo === "KEYSTORE") props = { assetType: "related-crypto-material", relatedCryptoMaterialProperties: { type: f.algo === "KEY" ? "key" : "other" } };
-      else {
-        const ap = { primitive: A.prim || "unknown" };
-        if (f.param && /^(EC|ECDH|ECDSA)$/.test(f.algo)) ap.curve = f.param;
-        else if (f.param) ap.parameterSetIdentifier = String(f.param);
-        if (A.mode) ap.mode = A.mode;
-        let nq = 0;
-        if (A.cat === "siap") nq = NQ[f.algo] ? NQ[f.algo][f.param] : /^HYBRID/.test(f.algo) ? (/1024/.test(f.param || "") ? 5 : /768/.test(f.param || "") ? 3 : undefined) : undefined;
-        if (nq !== undefined) ap.nistQuantumSecurityLevel = nq;
-        props = { assetType: "algorithm", algorithmProperties: ap };
-        if (A.oid) props.oid = A.oid;
-      }
-      c = { type: "cryptographic-asset", "bom-ref": `crypto-${slug(f.algo + "-" + (f.param || ""))}-${comps.size + 1}`, name: A.label + (f.param ? " " + f.param : ""), cryptoProperties: props, evidence: { occurrences: [] } };
-      comps.set(key, c);
-    }
-    const o = { location: f.path };
-    if (f.line) o.line = f.line;
-    o.additionalContext = `${CONF[f.conf]}: ${f.note}`;
-    c.evidence.occurrences.push(o);
-  }
-  return { $schema: "http://cyclonedx.org/schema/bom-1.6.schema.json", bomFormat: "CycloneDX", specVersion: "1.6", serialNumber: "urn:uuid:" + uuid(), version: 1,
-    metadata: { timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), tools: { components: [{ type: "application", name: "Cek Bocor", version: VERSION, externalReferences: [{ type: "website", url: "https://ripvnzz.github.io/cek-bocor/" }] }] } },
-    components: [...comps.values()] };
-}
-function csvOf(run) {
-  /* a cell starting with = + - @ could run as a formula in a spreadsheet, so it gets a leading apostrophe */
-  const q = s => { let v = String(s == null ? "" : s); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
-  const cat = { lemah: "Lemah sekarang", rentan: "Rentan kuantum", siap: "Pascakuantum" };
-  return "\uFEFF" + [["kategori", "algoritma atau protokol", "parameter", "keyakinan", "berkas", "baris", "catatan"].map(q).join(","),
-    ...run.q.map(f => [cat[QA[f.algo].cat], QA[f.algo].label, f.param, CONF[f.conf], f.path, f.line || "", f.note].map(q).join(","))].join("\r\n");
-}
+
 function download(name, type, text) {
   const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();

@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    name: Node.js tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Verify index.html is in sync with src/
+        run: npm run build:check
+      - name: Run unit, SARIF, CBOM, and CLI tests
+        run: npm test
+      - name: Dogfood Cek Bocor CLI on repository sources
+        run: |
+          node bin/cek-bocor.js leaks . --ignore test --fail-on danger
+          node bin/cek-bocor.js quantum src --cbom cbom-self.json --sarif sarif-self.json --fail-on none
+
+  browser-smoke-and-cyclonedx:
+    name: Browser smoke test & CycloneDX 1.6 schema validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python test dependencies and Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright cryptography jsonschema
+          playwright install --with-deps chromium
+      - name: Download official CycloneDX 1.6.1 JSON schemas
+        run: |
+          mkdir -p /tmp/cyclonedx-schemas
+          curl -fsSL https://raw.githubusercontent.com/CycloneDX/specification/1.6.1/schema/bom-1.6.schema.json -o /tmp/cyclonedx-schemas/bom-1.6.schema.json
+          curl -fsSL https://raw.githubusercontent.com/CycloneDX/specification/1.6.1/schema/spdx.schema.json -o /tmp/cyclonedx-schemas/spdx.schema.json
+          curl -fsSL https://raw.githubusercontent.com/CycloneDX/specification/1.6.1/schema/jsf-0.82.schema.json -o /tmp/cyclonedx-schemas/jsf-0.82.schema.json
+      - name: Run Playwright browser smoke test + CycloneDX 1.6 validation
+        run: python3 test/smoke.py . /tmp/shots /tmp/cyclonedx-schemas
+
+  action-test:
+    name: Test reusable GitHub Action (action.yml)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run local action against repo sources
+        id: scan
+        uses: ./
+        with:
+          mode: scan
+          path: src
+          fail-on: danger
+          cbom-output: /tmp/action-cbom.json
+          csv-output: /tmp/action-crypto.csv
+          sarif-output: /tmp/action.sarif
+      - name: Verify action outputs and artifacts
+        run: |
+          echo "leaks-danger=${{ steps.scan.outputs.leaks-danger }}"
+          echo "quantum-weak=${{ steps.scan.outputs.quantum-weak }}"
+          test -f /tmp/action-cbom.json
+          test -f /tmp/action-crypto.csv
+          test -f /tmp/action.sarif

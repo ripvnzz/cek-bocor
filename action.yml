@@ -1,0 +1,91 @@
+name: "Cek Bocor — Secret & Quantum Crypto Scanner"
+description: "Zero-dependency scanner for leaked secrets/API keys and post-quantum cryptography inventory (CycloneDX 1.6 CBOM & SARIF)."
+author: "Fin (ripvnzz)"
+branding:
+  icon: "shield"
+  color: "red"
+
+inputs:
+  mode:
+    description: "Scan mode: leaks, quantum, or scan (both)"
+    required: false
+    default: "scan"
+  path:
+    description: "Directory or file path to scan"
+    required: false
+    default: "."
+  fail-on:
+    description: "Exit non-zero threshold: none, danger, check, weak, vulnerable, any"
+    required: false
+    default: "danger"
+  ignore:
+    description: "Comma-separated extra directories or paths to ignore"
+    required: false
+    default: ""
+  cbom-output:
+    description: "Optional file path to write CycloneDX 1.6 CBOM JSON (quantum / scan modes)"
+    required: false
+    default: ""
+  csv-output:
+    description: "Optional file path to write CSV cryptography inventory (quantum / scan modes)"
+    required: false
+    default: ""
+  sarif-output:
+    description: "Optional file path to write SARIF 2.1.0 report for GitHub Code Scanning"
+    required: false
+    default: ""
+
+outputs:
+  leaks-danger:
+    description: "Number of high-confidence secret leaks (Bahaya)"
+    value: ${{ steps.run-scan.outputs.leaks-danger }}
+  leaks-check:
+    description: "Number of leak warnings to review (Periksa)"
+    value: ${{ steps.run-scan.outputs.leaks-check }}
+  quantum-weak:
+    description: "Number of currently weak cryptography findings (Lemah sekarang)"
+    value: ${{ steps.run-scan.outputs.quantum-weak }}
+  quantum-vulnerable:
+    description: "Number of quantum-vulnerable cryptography findings (Rentan kuantum)"
+    value: ${{ steps.run-scan.outputs.quantum-vulnerable }}
+  quantum-ready:
+    description: "Number of post-quantum or hybrid cryptography findings (Pascakuantum)"
+    value: ${{ steps.run-scan.outputs.quantum-ready }}
+  cbom-path:
+    description: "Path where the CycloneDX 1.6 CBOM JSON was written (if configured)"
+    value: ${{ steps.run-scan.outputs.cbom-path }}
+  csv-path:
+    description: "Path where the CSV crypto inventory was written (if configured)"
+    value: ${{ steps.run-scan.outputs.csv-path }}
+  sarif-path:
+    description: "Path where the SARIF 2.1.0 report was written (if configured)"
+    value: ${{ steps.run-scan.outputs.sarif-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: run-scan
+      shell: bash
+      env:
+        CB_MODE: ${{ inputs.mode }}
+        CB_PATH: ${{ inputs.path }}
+        CB_FAIL_ON: ${{ inputs.fail-on }}
+        CB_IGNORE: ${{ inputs.ignore }}
+        CB_CBOM_OUTPUT: ${{ inputs.cbom-output }}
+        CB_CSV_OUTPUT: ${{ inputs.csv-output }}
+        CB_SARIF_OUTPUT: ${{ inputs.sarif-output }}
+      run: |
+        args=("$CB_MODE" "$CB_PATH" --fail-on "$CB_FAIL_ON" --github-output)
+        if [ -n "$CB_IGNORE" ]; then
+          args+=(--ignore "$CB_IGNORE")
+        fi
+        if [ -n "$CB_CBOM_OUTPUT" ]; then
+          args+=(--cbom "$CB_CBOM_OUTPUT")
+        fi
+        if [ -n "$CB_CSV_OUTPUT" ]; then
+          args+=(--csv "$CB_CSV_OUTPUT")
+        fi
+        if [ -n "$CB_SARIF_OUTPUT" ]; then
+          args+=(--sarif "$CB_SARIF_OUTPUT")
+        fi
+        node "$GITHUB_ACTION_PATH/bin/cek-bocor.js" "${args[@]}"

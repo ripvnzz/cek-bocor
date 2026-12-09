@@ -1,0 +1,64 @@
+{
+  "name": "cek-bocor",
+  "version": "2.1.0",
+  "description": "Zero-dependency secret leak scanner and post-quantum cryptography (CycloneDX 1.6 CBOM) inventory tool for CLI, Node.js, GitHub Actions, and the browser.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./leaks": "./src/leaks.js",
+    "./quantum": "./src/quantum.js",
+    "./der": "./src/der.js",
+    "./sarif": "./src/sarif.js"
+  },
+  "bin": {
+    "cek-bocor": "./bin/cek-bocor.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "index.html",
+    "action.yml",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "build:check": "node scripts/build-web.mjs --check",
+    "test": "node --test test/engine.test.mjs",
+    "prepublishOnly": "npm run build:check && npm test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "secret-scanner",
+    "leaks",
+    "security",
+    "cbom",
+    "cyclonedx",
+    "post-quantum",
+    "post-quantum-cryptography",
+    "pqc",
+    "cryptography",
+    "sarif",
+    "cli",
+    "github-action",
+    "zero-dependencies"
+  ],
+  "author": "Fin (ripvnzz)",
+  "license": "MIT",
+  "homepage": "https://ripvnzz.github.io/cek-bocor/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ripvnzz/cek-bocor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ripvnzz/cek-bocor/issues"
+  }
+}

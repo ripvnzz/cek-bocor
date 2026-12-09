@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cek Bocor: cari API key dan password yang bocor di proyekmu</title>
+<meta name="description" content="Tarik folder proyekmu ke browser untuk mencari API key, token, password, private key, dan file .env yang ikut terbawa. Mode Kuantum mendaftar RSA, kurva eliptik, dan kripto lemah yang perlu diganti sebelum komputer kuantum datang. Semua dicek di perangkatmu, tidak ada file yang dikirim.">
+<meta name="theme-color" content="#0F1B33">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F1B33'/%3E%3Cpath d='M16 6c4 6 7 9.5 7 13a7 7 0 0 1-14 0c0-3.5 3-7 7-13z' fill='%23FF6B5E'/%3E%3C/svg%3E">
+<style>
+/* Cek Bocor
+   A calm workbench: plain paper, one deep ink colour, monospace only where the content is code.
+   Severity is the only thing allowed to shout: red for leaks and broken crypto, amber for things to
+   check or to migrate, green for what is already post-quantum. */
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --ink:#0F1B33; --ink2:#4B5672; --paper:#F5F7FA; --card:#FFFFFF; --line:#DCE1EA; --hover:#EBEFF6;
+  --danger:#B8232B; --danger-soft:#FDE8E9; --warn:#9A5500; --warn-soft:#FFF2DD; --ok:#0F7A55; --ok-soft:#DDF3EA;
+  --drop:#FF6B5E;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono","Noto Sans Mono",monospace;
+}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 var(--sans)}
+a{color:inherit}
+button,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 18px}
+.top{display:flex;align-items:center;gap:10px;padding:16px 0 4px;font-weight:800;letter-spacing:-.01em;font-size:1.1rem}
+.top svg{width:26px;height:26px}
+.mode{display:inline-flex;border:2px solid var(--ink);border-radius:999px;overflow:hidden;margin:16px 0 0}
+.mode button{border:0;background:var(--card);min-height:42px;padding:0 16px;font-weight:700;cursor:pointer}
+.mode button[aria-pressed="true"]{background:var(--ink);color:#fff}
+h1{font-size:clamp(2rem,6.5vw,3rem);line-height:1.05;letter-spacing:-.03em;margin:18px 0 12px;max-width:16em}
+.lede{color:var(--ink2);font-size:1.08rem;margin:0 0 20px;max-width:36em}
+
+.drop{border:2px dashed #9AA6BD;border-radius:20px;background:var(--card);padding:28px 20px;text-align:center;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--ink);background:var(--hover)}
+.drop .big{font-size:1.2rem;font-weight:750;margin:6px 0 4px}
+.drop .sub{color:var(--ink2);margin:0 0 16px;font-size:.98rem}
+.drop svg.d{width:44px;height:44px;color:var(--drop)}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.primary,.ghost,.link{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:999px;font-weight:700;cursor:pointer;line-height:1.2;text-decoration:none}
+.primary{background:var(--ink);color:#fff;border:2px solid var(--ink)}
+.primary:hover{background:#22325A}
+.ghost{background:var(--card);border:2px solid var(--ink)}
+.ghost:hover{background:var(--hover)}
+.link{background:none;border:0;padding:0 8px;text-decoration:underline;text-underline-offset:3px;color:var(--ink2);min-height:44px}
+.link:hover{color:var(--ink)}
+.private{display:flex;gap:8px;align-items:flex-start;margin:14px 2px 0;color:var(--ink2);font-size:.95rem}
+.private svg{width:20px;height:20px;flex:none;margin-top:2px;color:var(--ok)}
+.paste{margin-top:14px;display:none}
+.paste.open{display:block}
+.paste textarea{width:100%;min-height:150px;border:2px solid var(--line);border-radius:14px;padding:12px;font:14px/1.5 var(--mono);background:var(--card);resize:vertical}
+.paste .row{justify-content:flex-start;margin-top:10px}
+
+.progress{margin-top:22px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.summary{border-radius:20px;padding:20px;margin:26px 0 14px}
+.summary.bad{background:var(--danger-soft)}
+.summary.warn{background:var(--warn-soft)}
+.summary.good{background:var(--ok-soft)}
+.summary.none{background:#E9EDF4}
+.summary h2{font-size:clamp(1.6rem,5.5vw,2.2rem);line-height:1.1;letter-spacing:-.02em;margin:0 0 6px}
+.summary.bad h2{color:var(--danger)}
+.summary.warn h2{color:var(--warn)}
+.summary.good h2{color:var(--ok)}
+.summary p{margin:0;color:var(--ink)}
+.summary .row{justify-content:flex-start;margin-top:14px}
+.counts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.counts li{background:var(--card);border-radius:12px;padding:6px 12px;font-weight:700;font-size:.95rem}
+.counts b{font-variant-numeric:tabular-nums}
+.group{background:var(--card);border-radius:16px;margin:0 0 12px;overflow:hidden;border:1px solid var(--line)}
+.group h3{margin:0;padding:12px 16px;font:600 .95rem/1.4 var(--mono);background:#F0F3F8;border-bottom:1px solid var(--line);word-break:break-all}
+.group ul{list-style:none;margin:0;padding:0}
+.find{padding:12px 16px;border-top:1px solid var(--line)}
+.find:first-child{border-top:0}
+.fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.sev{font-size:.78rem;font-weight:800;padding:2px 9px;border-radius:999px;letter-spacing:.01em}
+.sev.bahaya{background:var(--danger);color:#fff}
+.sev.periksa{background:var(--warn);color:#fff}
+.fname{font-weight:700}
+.ln{color:var(--ink2);font-size:.9rem;font-variant-numeric:tabular-nums}
+.val{display:block;margin:8px 0 2px;font:14px/1.5 var(--mono);background:#F4F5F9;border-radius:8px;padding:6px 10px;word-break:break-all}
+.find details{margin-top:6px}
+.find summary{cursor:pointer;color:var(--ink2);font-size:.95rem;min-height:32px;display:flex;align-items:center}
+.find details p{margin:4px 0 0;font-size:.97rem}
+.next{background:var(--card);border-radius:16px;padding:16px 18px;margin:18px 0 0;border:1px solid var(--line)}
+.next h2{font-size:1.15rem;margin:0 0 8px}
+.next ol{margin:0;padding-left:1.3em}
+.next li{margin:0 0 8px}
+.skips{color:var(--ink2);font-size:.92rem;margin:12px 2px 0}
+
+.qsec{margin:24px 0 0}
+.qsec>h2{font-size:1.3rem;margin:0 0 2px;letter-spacing:-.01em}
+.qsec>p{margin:0 0 10px;color:var(--ink2)}
+.qsec.lemah>h2{color:var(--danger)}
+.qsec.rentan>h2{color:var(--warn)}
+.qsec.siap>h2{color:var(--ok)}
+.qgroup{background:var(--card);border-radius:16px;margin:0 0 12px;border:1px solid var(--line);overflow:hidden}
+.qgroup>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 16px;background:#F0F3F8;font-weight:800}
+.qgroup>summary::-webkit-details-marker{display:none}
+.qgroup>summary .cnt{font-size:.8rem;font-weight:800;border-radius:999px;padding:1px 9px;background:var(--card);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.qgroup>summary .par{font-weight:600;color:var(--ink2);font-size:.92rem}
+.qgroup .why{margin:0;padding:10px 16px 0;font-size:.97rem}
+.qgroup .fix{margin:6px 0 0;padding:0 16px;font-size:.97rem}
+.qgroup .fix b{color:var(--ink)}
+.qgroup ul{list-style:none;margin:10px 0 0;padding:0}
+.occ{padding:10px 16px;border-top:1px solid var(--line)}
+.occ .loc{font:600 .9rem/1.4 var(--mono);word-break:break-all}
+.occ .note{color:var(--ink2);font-size:.92rem}
+.conf{font-size:.75rem;font-weight:800;border-radius:999px;padding:1px 8px;border:1px solid var(--line);white-space:nowrap}
+.conf.ditemukan{background:var(--ink);color:#fff;border-color:var(--ink)}
+.conf.mungkin{background:var(--card)}
+.conf.vendor{background:#EEF1F7}
+.more{padding:10px 16px;color:var(--ink2);font-size:.92rem;border-top:1px solid var(--line)}
+
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:14px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;width:max-content;max-width:calc(100% - 32px);text-align:center}
+#toast.show{opacity:1}
+footer{color:var(--ink2);font-size:.9rem;padding:28px 0 calc(34px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);margin-top:34px}
+footer p{margin:0 0 6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F1B33"/><path d="M16 6c4 6 7 9.5 7 13a7 7 0 0 1-14 0c0-3.5 3-7 7-13z" fill="#FF6B5E"/></svg>Cek Bocor</header>
+  <div class="mode" role="group" aria-label="Pilih yang dicek">
+    <button type="button" id="mBocor" aria-pressed="true">Kunci bocor</button>
+    <button type="button" id="mKuantum" aria-pressed="false">Kesiapan kuantum</button>
+  </div>
+  <main id="main">
+    <h1 id="h1">Cek kunci yang bocor sebelum kodemu di-upload.</h1>
+    <p class="lede" id="lede">Cek Bocor mencari API key, token, password, private key, dan file .env yang ikut terbawa di proyekmu. Satu kunci yang bocor ke GitHub bisa dipakai orang lain dan tagihannya jatuh ke kamu.</p>
+
+    <div class="drop" id="drop">
+      <svg class="d" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c3.3 4.8 6 8 6 11.2a6 6 0 0 1-12 0c0-3.2 2.7-6.4 6-11.2z"/></svg>
+      <p class="big">Tarik folder proyekmu ke sini</p>
+      <p class="sub">atau pilih lewat tombol. Folder seperti node_modules dan .git dilewati otomatis.</p>
+      <div class="row">
+        <button class="primary" type="button" id="btnDir">Pilih folder</button>
+        <button class="ghost" type="button" id="btnFiles">Pilih file</button>
+      </div>
+      <div class="row">
+        <button class="link" type="button" id="btnPaste" aria-expanded="false" aria-controls="paste">Tempel kode</button>
+        <button class="link" type="button" id="btnSample">Coba dengan proyek contoh</button>
+      </div>
+      <input type="file" id="pickDir" webkitdirectory multiple hidden>
+      <input type="file" id="pickFiles" multiple hidden>
+    </div>
+    <div class="paste" id="paste">
+      <label class="sr" for="pasteText">Kode atau teks yang mau dicek</label>
+      <textarea id="pasteText" spellcheck="false" placeholder="Tempel isi file, config, atau potongan kode di sini"></textarea>
+      <div class="row"><button class="primary" type="button" id="btnScanPaste">Periksa teks ini</button></div>
+    </div>
+    <p class="private"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Semua dicek di browser kamu. Tidak ada file yang dikirim ke mana pun, kunci yang ditemukan hanya ditampilkan sebagian, dan isi kunci privat tidak pernah ditampilkan.</p>
+
+    <div id="out" aria-live="polite"></div>
+  </main>
+  <footer>
+    <p id="footNote">Hasil "tidak ditemukan" bukan jaminan aman: Cek Bocor hanya mengenali pola kunci yang umum.</p>
+    <p>Dibuat oleh Fin, gratis dan open source. <a href="https://github.com/ripvnzz/cek-bocor">Lihat kodenya, CLI, GitHub Action, atau usulkan pola baru di GitHub</a>.</p>
+  </footer>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* __CEK_BOCOR_ENGINE__ */
+
+/* ---------- browser UI ---------- */
+let R = null, MODE = "bocor", RQ = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function scanFilesLeak(list) {
+  const run = newRun();
+  const out = $("out");
+  const counted = new Set();
+  out.innerHTML = `<p class="progress" id="prog">Memeriksa…</p>`;
+  for (let i = 0; i < list.length; i++) {
+    const { file, path } = list[i];
+    if (skipDir(path)) { const top = path.split("/").find(s => SKIP_DIRS.has(s)); if (!counted.has(top)) { counted.add(top); run.skipped.folders++; } continue; }
+    if (BINARY_EXT.test(path)) { run.skipped.binary++; continue; }
+    if (file.size > MAX_SIZE) { run.skipped.large++; continue; }
+    try {
+      const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+      if (head.includes(0)) { run.skipped.binary++; continue; }
+      scanText(run, await file.text(), path);
+      run.files++;
+    } catch (e) { run.skipped.binary++; }
+    if (i % 25 === 0) { $("prog").textContent = `Memeriksa ${i + 1} dari ${list.length} file…`; await new Promise(r => setTimeout(r)); }
+  }
+  finishChecks(run);
+  R = run;
+  report(run);
+}
+function scanFiles(list) { return MODE === "kuantum" ? scanFilesQ(list) : scanFilesLeak(list); }
+
+function report(run) {
+  const f = run.findings, danger = f.filter(x => x.sev === "bahaya").length, check = f.length - danger;
+  const kind = danger ? "bad" : check ? "warn" : "good";
+  const head = danger ? `${danger} kebocoran ditemukan` : check ? `${check} hal perlu dicek` : "Tidak ada kunci bocor yang ditemukan";
+  const sub = danger ? `Ada kunci atau password yang terbaca jelas${check ? `, plus ${check} hal lain yang perlu dicek` : ""}. Jangan upload proyek ini sebelum diperbaiki.`
+    : check ? "Tidak ada kunci yang jelas bocor, tapi ada yang sebaiknya kamu lihat sebentar."
+    : "Dari pola yang dikenali Cek Bocor, proyek ini terlihat bersih. Tetap ingat, ini bukan jaminan 100%.";
+  const groups = {};
+  f.slice().sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "bahaya" ? -1 : 1) || a.path.localeCompare(b.path) || a.line - b.line)
+    .forEach(x => (groups[x.path] = groups[x.path] || []).push(x));
+  const sk = run.skipped, skipText = [sk.folders && `${sk.folders} folder seperti node_modules atau .git`, sk.binary && `${sk.binary} file gambar atau biner`, sk.large && `${sk.large} file di atas 2 MB`].filter(Boolean).join(", ");
+  $("out").innerHTML = `
+  <section class="summary ${kind}">
+    <h2>${head}</h2>
+    <p>${sub}</p>
+    <div class="row">
+      ${f.length ? `<button class="primary" type="button" id="btnCopy">Salin laporan</button>` : ""}
+      <button class="ghost" type="button" id="btnAgain">Periksa proyek lain</button>
+    </div>
+  </section>
+  ${Object.entries(groups).map(([path, items]) => `
+  <section class="group"><h3>${esc(path)}</h3><ul>${items.map(x => `
+    <li class="find">
+      <div class="fhead"><span class="sev ${x.sev}">${x.sev === "bahaya" ? "Bahaya" : "Periksa"}</span><span class="fname">${esc(x.name)}</span>${x.line ? `<span class="ln">baris ${x.line}</span>` : ""}</div>
+      <code class="val">${esc(x.shown)}</code>
+      <details><summary>Cara memperbaiki</summary><p>${esc(x.fix)}</p></details>
+    </li>`).join("")}</ul></section>`).join("")}
+  ${f.length ? `<section class="next"><h2>Langkah setelah ini</h2><ol>
+    <li>Anggap setiap kunci berlabel Bahaya sudah bocor. Buat kunci baru di dashboard penyedianya, lalu matikan yang lama.</li>
+    <li>Simpan kunci di environment variable atau secret manager, bukan ditulis di kode.</li>
+    <li>Pastikan .env tercantum di .gitignore.</li>
+    <li>Kalau proyek ini sudah pernah di-push ke GitHub, menghapus kuncinya dari file saja tidak cukup, karena kunci tetap tersimpan di riwayat commit. Ganti kuncinya.</li>
+  </ol></section>` : ""}
+  <p class="skips">Diperiksa ${run.files} file${skipText ? `. Dilewati: ${skipText}` : ""}.</p>`;
+  $("out").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+
+let toastT = 0;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
+
+async function scanFilesQ(list) {
+  const run = newRunQ(), out = $("out"), counted = new Set();
+  out.innerHTML = `<p class="progress" id="prog">Memeriksa…</p>`;
+  for (let i = 0; i < list.length; i++) {
+    const { file, path } = list[i];
+    if (skipDir(path)) { const top = path.split("/").find(s => SKIP_DIRS.has(s)); if (!counted.has(top)) { counted.add(top); run.skipped.folders++; } continue; }
+    if (KEYSTORE_EXT.test(path)) { addQ(run, { path, line: 0, snippet: "(berkas biner, tidak dibuka)", kind: "key", algo: "KEYSTORE", conf: "mungkin", note: "Berkas penyimpanan kunci atau sertifikat", param: null }); run.files++; continue; }
+    if (BINARY_EXT.test(path)) { run.skipped.binary++; continue; }
+    if (file.size > MAX_SIZE) { run.skipped.large++; continue; }
+    try {
+      const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+      if (head.includes(0)) {
+        if (DER_EXT.test(path) && head[0] === 0x30 && scanDerQ(run, new Uint8Array(await file.arrayBuffer()), path)) run.files++;
+        else run.skipped.binary++;
+        continue;
+      }
+      scanTextQ(run, await file.text(), path);
+      run.files++;
+    } catch (e) { run.skipped.binary++; }
+    if (i % 25 === 0) { $("prog").textContent = `Memeriksa ${i + 1} dari ${list.length} file…`; await new Promise(r => setTimeout(r)); }
+  }
+  run.q.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+  RQ = run;
+  reportQ(run);
+}
+
+const CAT_TEXT = {
+  lemah: ["Lemah sekarang", "Perbaiki dulu. Yang ini bisa dibobol tanpa komputer kuantum."],
+  rentan: ["Rentan kuantum", "Aman hari ini, tapi bisa dipecahkan komputer kuantum skala besar. Rencanakan migrasinya, mulai dari data yang harus rahasia paling lama."],
+  siap: ["Sudah pascakuantum atau hibrida", "Bagus. Pastikan memakai versi standar NIST dan pustaka yang terawat."]
+};
+
+function reportQ(run) {
+  const g = groupsOf(run), byCat = { lemah: [], rentan: [], siap: [] };
+  for (const [algo, items] of Object.entries(g)) byCat[QA[algo].cat].push([algo, items]);
+  const n = c => byCat[c].reduce((s, [, it]) => s + it.length, 0), W = n("lemah"), V = n("rentan"), P = n("siap");
+  const kind = W ? "bad" : V ? "warn" : P ? "good" : "none";
+  const head = W ? `${W} pemakaian kripto lemah${V ? ` dan ${V} yang rentan kuantum` : ""}` : V ? `${V} pemakaian kripto rentan kuantum` : P ? "Hanya kripto pascakuantum yang terdeteksi" : "Tidak ada kripto yang terdeteksi oleh pola Cek Bocor";
+  const sub = W ? "Mulai dari yang lemah: itu bisa dibobol sekarang juga, tanpa komputer kuantum. Daftar lengkapnya bisa kamu unduh sebagai inventaris."
+    : V ? "Belum ada yang lemah, tapi ada kripto yang perlu dimigrasi sebelum komputer kuantum skala besar ada. Simpan daftar ini sebagai inventaris awal."
+    : P ? "Semua yang terdeteksi sudah pascakuantum atau hibrida. Tetap cek pustaka dan layanan pihak ketiga yang tidak terlihat di kode."
+    : "Ini tidak berarti proyekmu aman kuantum. Kripto bisa tersembunyi di pustaka, layanan pihak ketiga, atau pola yang belum dikenali Cek Bocor.";
+  const sk = run.skipped, skipText = [sk.folders && `${sk.folders} folder seperti node_modules atau .git`, sk.binary && `${sk.binary} file gambar atau biner`, sk.large && `${sk.large} file di atas 2 MB`].filter(Boolean).join(", ");
+  const occ = f => `<li class="occ"><span class="loc">${esc(f.path)}${f.line ? ":" + f.line : ""}</span> <span class="conf ${f.conf}">${CONF[f.conf]}</span> <span class="note">${esc(f.note)}${f.param && !f.note.includes(f.param) ? ` (${esc(f.param)})` : ""}</span><code class="val">${esc(f.snippet)}</code></li>`;
+  const group = ([algo, items]) => {
+    const A = QA[algo], params = [...new Set(items.map(x => x.param).filter(Boolean))];
+    return `<details class="qgroup" open><summary>${esc(A.label)}${params.length ? ` <span class="par">${esc(params.join(", "))}</span>` : ""}<span class="cnt">${items.length} tempat</span></summary>
+      <p class="why">${esc(A.why)}</p><p class="fix"><b>Saran:</b> ${esc(A.fix)}</p>
+      <ul>${items.slice(0, 50).map(occ).join("")}</ul>${items.length > 50 ? `<p class="more">Dan ${items.length - 50} tempat lain. Semuanya ada di berkas CSV dan CBOM.</p>` : ""}</details>`;
+  };
+  $("out").innerHTML = `
+  <section class="summary ${kind}">
+    <h2>${head}</h2>
+    <p>${sub}</p>
+    <ul class="counts"><li><b>${W}</b> lemah</li><li><b>${V}</b> rentan kuantum</li><li><b>${P}</b> pascakuantum</li></ul>
+    <div class="row">
+      ${run.q.length ? `<button class="primary" type="button" id="btnCbom">Unduh CBOM (CycloneDX)</button><button class="ghost" type="button" id="btnCsv">Unduh CSV</button><button class="ghost" type="button" id="btnCopyQ">Salin ringkasan</button>` : ""}
+      <button class="ghost" type="button" id="btnAgain">Periksa proyek lain</button>
+    </div>
+  </section>
+  ${CAT_ORDER.filter(c => byCat[c].length).map(c => `<section class="qsec ${c}"><h2>${CAT_TEXT[c][0]}</h2><p>${CAT_TEXT[c][1]}</p>
+    ${byCat[c].sort((a, b) => b[1].length - a[1].length).map(group).join("")}</section>`).join("")}
+  ${run.q.length ? `<section class="next"><h2>Langkah setelah ini</h2><ol>
+    <li>Bereskan yang <b>Lemah sekarang</b> lebih dulu.</li>
+    <li>Simpan CBOM ini sebagai inventaris kripto awal, dan perbarui setiap rilis. Inventaris adalah langkah pertama di panduan migrasi pascakuantum dari NIST, CISA, BIS, dan G7.</li>
+    <li>Dahulukan sistem yang menghadap internet dan data yang harus tetap rahasia lebih dari 10 tahun, karena data yang direkam hari ini bisa dibuka nanti.</li>
+    <li>Untuk TLS, aktifkan pertukaran kunci hibrida X25519MLKEM768. Dukungannya sudah ada di OpenSSL 3.5 ke atas dan Go 1.24 ke atas.</li>
+    <li>Tanyakan rencana pascakuantum ke vendor: bank mitra, payment gateway, penyedia cloud, dan perangkat keras. Kripto di produk mereka tidak terlihat oleh pemindai ini.</li>
+    <li>Jangan merakit kripto sendiri. Pakai pustaka arus utama yang mendukung ML-KEM dan ML-DSA.</li>
+  </ol></section>` : ""}
+  <p class="skips">Diperiksa ${run.files} file${skipText ? `. Dilewati: ${skipText}` : ""}. Label: Ditemukan berarti kodenya jelas memanggil algoritma itu, Mungkin berarti hanya disebut atau ada di komentar, Cek pustaka berarti datang dari daftar dependensi.</p>`;
+  $("out").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+
+function download(name, type, text) {
+  const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/* --- switching modes --- */
+const COPY = {
+  bocor: { h1: "Cek kunci yang bocor sebelum kodemu di-upload.", lede: "Cek Bocor mencari API key, token, password, private key, dan file .env yang ikut terbawa di proyekmu. Satu kunci yang bocor ke GitHub bisa dipakai orang lain dan tagihannya jatuh ke kamu.",
+    foot: "Hasil \"tidak ditemukan\" bukan jaminan aman: Cek Bocor hanya mengenali pola kunci yang umum.", title: "Cek Bocor: cari API key dan password yang bocor di proyekmu" },
+  kuantum: { h1: "Cek kripto mana yang perlu diganti sebelum komputer kuantum datang.", lede: "Mode Kuantum mendaftar pemakaian RSA, kurva eliptik, dan kripto yang sudah lemah di proyekmu, plus yang sudah pascakuantum. Daftarnya bisa diunduh sebagai CBOM, inventaris kripto yang menjadi langkah pertama di panduan migrasi bank dan pemerintah.",
+    foot: "Hasil kosong berarti tidak terdeteksi oleh pola Cek Bocor, bukan berarti aman kuantum. Pemindai ini mencocokkan pola, jadi tidak bisa mengikuti alur data, dan kripto di dalam pustaka atau produk vendor tidak terlihat.", title: "Cek Bocor, Mode Kuantum: inventaris kripto yang rentan komputer kuantum" }
+};
+function setMode(m, user) {
+  MODE = m;
+  $("mBocor").setAttribute("aria-pressed", m === "bocor"); $("mKuantum").setAttribute("aria-pressed", m === "kuantum");
+  $("h1").textContent = COPY[m].h1; $("lede").textContent = COPY[m].lede; $("footNote").textContent = COPY[m].foot; document.title = COPY[m].title;
+  if (user) { $("out").innerHTML = ""; history.replaceState(null, "", m === "kuantum" ? "#kuantum" : location.pathname + location.search); }
+}
+$("mBocor").addEventListener("click", () => setMode("bocor", true));
+$("mKuantum").addEventListener("click", () => setMode("kuantum", true));
+window.addEventListener("hashchange", () => { const m = location.hash === "#kuantum" ? "kuantum" : "bocor"; if (m !== MODE) setMode(m, true); });
+
+/* ---------- input: folder drop, pickers, paste, sample ---------- */
+async function filesFromDrop(dt) {
+  const entries = [...dt.items].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files].map(f => ({ file: f, path: f.name }));
+  const out = [];
+  async function walk(entry, prefix) {
+    if (entry.isFile) { const f = await new Promise((res, rej) => entry.file(res, rej)); out.push({ file: f, path: prefix + f.name }); return; }
+    if (!entry.isDirectory) return;
+    if (SKIP_DIRS.has(entry.name)) { out.push({ file: new File([], "_"), path: prefix + entry.name + "/_" }); return; }
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      if (!batch.length) break;
+      for (const e of batch) await walk(e, prefix + entry.name + "/");
+    }
+  }
+  for (const e of entries) await walk(e, "");
+  return out;
+}
+const drop = $("drop");
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
+drop.addEventListener("drop", async e => { e.preventDefault(); const list = await filesFromDrop(e.dataTransfer); if (list.length) scanFiles(list); });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => e.preventDefault());
+$("btnDir").addEventListener("click", () => $("pickDir").click());
+$("btnFiles").addEventListener("click", () => $("pickFiles").click());
+$("pickDir").addEventListener("change", e => { const l = [...e.target.files].map(f => ({ file: f, path: f.webkitRelativePath || f.name })); e.target.value = ""; if (l.length) scanFiles(l); });
+$("pickFiles").addEventListener("change", e => { const l = [...e.target.files].map(f => ({ file: f, path: f.name })); e.target.value = ""; if (l.length) scanFiles(l); });
+$("btnPaste").addEventListener("click", e => { const p = $("paste"), open = !p.classList.contains("open"); p.classList.toggle("open", open); e.currentTarget.setAttribute("aria-expanded", open); if (open) $("pasteText").focus(); });
+$("btnScanPaste").addEventListener("click", () => {
+  const t = $("pasteText").value;
+  if (!t.trim()) { toast("Tempel teksnya dulu"); return; }
+  scanFiles([{ file: new File([t], "teks-tempel.txt", { type: "text/plain" }), path: "teks yang ditempel" }]);
+});
+$("btnSample").addEventListener("click", () => scanFiles(MODE === "kuantum" ? sampleQuantum() : sampleProject()));
+$("out").addEventListener("click", async e => {
+  const b = e.target.closest("button[id]"); if (!b) return;
+  if (b.id === "btnAgain") { $("out").innerHTML = ""; $("main").scrollIntoView({ block: "start" }); $("btnDir").focus({ preventScroll: true }); }
+  if (b.id === "btnCopy" && R) {
+    try { await navigator.clipboard.writeText(reportText(R)); toast("Laporan disalin. Kunci di dalamnya tetap disamarkan."); }
+    catch (err) { toast("Browser ini tidak mengizinkan menyalin otomatis."); }
+  }
+  if (b.id === "btnCopyQ" && RQ) {
+    try { await navigator.clipboard.writeText(reportTextQ(RQ)); toast("Ringkasan inventaris disalin."); }
+    catch (err) { toast("Browser ini tidak mengizinkan menyalin otomatis."); }
+  }
+  if (b.id === "btnCbom" && RQ) { download("cbom-cek-bocor.json", "application/vnd.cyclonedx+json", JSON.stringify(cbom(RQ), null, 2)); toast("CBOM diunduh."); }
+  if (b.id === "btnCsv" && RQ) { download("inventaris-kripto-cek-bocor.csv", "text/csv;charset=utf-8", csvOf(RQ)); toast("CSV diunduh."); }
+});
+
+/* A made-up project with fake keys, generated at runtime so no real-looking key is stored in this file. */
+function sampleProject() {
+  const pick = (chars, n) => { const a = new Uint32Array(n); crypto.getRandomValues(a); return [...a].map(x => chars[x % chars.length]).join(""); };
+  const AN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", URL64 = AN + "_-", NUM = "0123456789";
+  const files = {
+    "toko-online/README.md": "# Toko Online\nProyek latihan kelas web.\n",
+    "toko-online/.gitignore": "node_modules/\ndist/\n",
+    "toko-online/.env": `APP_NAME=toko-online\nDATABASE_URL=postgres://admin:${pick(AN, 18)}@db.tokoku.example:5432/toko\nMIDTRANS_SERVER_KEY=Mid-server-${pick(URL64, 24)}\nDEBUG=true\n`,
+    "toko-online/src/ai.js": `// panggil Claude untuk deskripsi produk\nconst client = new Anthropic({ apiKey: "${"sk-" + "ant-" + "api03-" + pick(URL64, 93)}AA" });\n`,
+    "toko-online/src/firebase.js": `export const firebaseConfig = {\n  apiKey: "${"AI" + "za" + pick(URL64, 35)}",\n  projectId: "tokoku-demo"\n};\n`,
+    "toko-online/bot/notif.py": `TOKEN = "${pick(NUM, 10)}:${"AA" + pick(URL64, 33)}"\nDISCORD = "${"https://" + "discord.com/api/webhooks/" + pick(NUM, 18) + "/" + pick(URL64, 68)}"\n`,
+    "toko-online/config/app.php": `<?php\nreturn ['db_password' => getenv('DB_PASSWORD'), 'password' => "${pick(AN, 14)}"];\n`,
+    "toko-online/node_modules/lib/index.js": "module.exports = {}\n"
+  };
+  return Object.entries(files).map(([path, text]) => ({ file: new File([text], path.split("/").pop()), path }));
+}
+/* Two public sample certificates (no private keys): an EC P-256 one, and a deliberately weak RSA-1024 one signed with SHA-1. */
+const SAMPLE_CERT_EC = "-----BEGIN CERTIFICATE-----\nMIIBezCCASKgAwIBAgIUH/f8e02aM4fmcSO9AnyX4dTER3YwCgYIKoZIzj0EAwIw\nPjEUMBIGA1UEAwwLdG9rby5jb250b2gxJjAkBgNVBAoMHUNvbnRvaCwgYnVrYW4g\nc2VydGlmaWthdCBhc2xpMB4XDTI2MDEwMTAwMDAwMFoXDTM1MTIzMDAwMDAwMFow\nPjEUMBIGA1UEAwwLdG9rby5jb250b2gxJjAkBgNVBAoMHUNvbnRvaCwgYnVrYW4g\nc2VydGlmaWthdCBhc2xpMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmJWUEsns\nxqE1SQIj02zfPv1oVMLW5ziImH/UjwjcHPXlVVwDTaTuvtSlsWibu7EDLc79YHY1\nhoQsWQRiERvxkTAKBggqhkjOPQQDAgNHADBEAiBIg2nPsiu3d5xDSuF10KC0Bmbm\nau324NH/Aroek+yEHgIgVYvPzv1DCVWfPj82Xz6OaRwVgLEiWYBzOc100QGX7lc=\n-----END CERTIFICATE-----\n";
+const SAMPLE_CERT_RSA = "-----BEGIN CERTIFICATE-----\nMIICYDCCAcmgAwIBAgIUNpkjh3r0tqbDofe17L6SPp3Cr/0wDQYJKoZIhvcNAQEF\nBQAwQjEZMBcGA1UEAwwQbGFtYS50b2tvLmNvbnRvaDElMCMGA1UECgwcQ29udG9o\nIGJ1a2FuIHNlcnRpZmlrYXQgYXNsaTAeFw0yNjEyMDUxMzE2NTdaFw0zNjEyMDIx\nMzE2NTdaMEIxGTAXBgNVBAMMEGxhbWEudG9rby5jb250b2gxJTAjBgNVBAoMHENv\nbnRvaCBidWthbiBzZXJ0aWZpa2F0IGFzbGkwgZ8wDQYJKoZIhvcNAQEBBQADgY0A\nMIGJAoGBAPAJZJWGLN7nlsZzepcWYVD90lNmET0bq7bExdzA7tbk1t51UNfwNuQP\nSDVVVGi/KJ67JbqdrrqdtL+JptuRZS7gAcDW1CF7de6RrX3wKRzch9n9XSj7+YPV\nY+XINM+CEb1BsI2jGmhmEm3qhjlLc8fRaFxXWCskS5x0I/+nN3xBAgMBAAGjUzBR\nMB0GA1UdDgQWBBQFfjgC2qnS/0iL/sH8KgX2dqJyQDAfBgNVHSMEGDAWgBQFfjgC\n2qnS/0iL/sH8KgX2dqJyQDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBBQUA\nA4GBAFS2CE2VwVoi+nr7gBKIBfHmQjQsv+fIIiVknWSlZAnNX22StS9AtpVsBabl\n1Ji0hIhLLV3M0NhnumITG7XyAvIvnha8ZJDqM8iG/Qfr++477rNPuWALmhkf9OrC\nmvUNuPKz82ipGGUqD+JpHG8BBSQCpjNneZ+e4snxF4+cwwdB\n-----END CERTIFICATE-----\n";
+function sampleQuantum() {
+  const files = {
+    "toko-online/README.md": "# Toko Online\nRencana tahun depan: pindah pertukaran kunci ke ML-KEM.\n",
+    "toko-online/server/keys.py": "from cryptography.hazmat.primitives.asymmetric import rsa, padding\nimport hashlib\n\nkey = rsa.generate_private_key(public_exponent=65537, key_size=2048)\nsandi = key.public_key().encrypt(pesan, padding.OAEP(mgf=mgf, algorithm=alg, label=None))\nhash_password = hashlib.md5(password.encode()).hexdigest()\n",
+    "toko-online/api/auth.js": "const jwt = require('jsonwebtoken');\nconst crypto = require('crypto');\n\nconst token = jwt.sign(data, kunciPrivat, { algorithm: 'RS256' });\nconst ecdh = crypto.createECDH('prime256v1');\nconst sidik = crypto.createHash('sha1').update(isi).digest('hex');\n",
+    "toko-online/pay/Signer.java": "KeyPairGenerator kpg = KeyPairGenerator.getInstance(\"RSA\");\nkpg.initialize(1024);\nCipher c = Cipher.getInstance(\"DES/ECB/PKCS5Padding\");\n",
+    "toko-online/deploy/nginx.conf": "ssl_protocols TLSv1 TLSv1.2 TLSv1.3;\nssl_ecdh_curve X25519MLKEM768:X25519;\nssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:DES-CBC3-SHA:!MD5;\n",
+    "toko-online/deploy/sshd_config": "KexAlgorithms mlkem768x25519-sha256,curve25519-sha256\nHostKeyAlgorithms ssh-ed25519\n",
+    "toko-online/certs/toko.pem": SAMPLE_CERT_EC,
+    "toko-online/certs/lama.crt": SAMPLE_CERT_RSA,
+    "toko-online/package.json": "{\n  \"name\": \"toko-online\",\n  \"dependencies\": {\n    \"jsonwebtoken\": \"^9.0.2\",\n    \"node-forge\": \"^1.3.1\",\n    \"@noble/post-quantum\": \"^0.5.0\"\n  }\n}\n",
+    "toko-online/node_modules/lib/index.js": "crypto.createHash('md5')\n"
+  };
+  return Object.entries(files).map(([path, text]) => ({ file: new File([text], path.split("/").pop()), path }));
+}
+window.CB = { scanTextQ, scanPem, newRunQ, cbom, csvOf, parseCert, tlsLine, QA, sampleQuantum, VERSION };
+setMode(location.hash === "#kuantum" ? "kuantum" : "bocor", false);
+</script>
+</body>
+</html>
