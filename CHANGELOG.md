@@ -2,6 +2,14 @@
 
 All notable changes to **Cek Bocor** are documented in this file.
 
+## [2.1.1] - 2026-12-10
+
+### Fixed
+- Normalized `bin` path in `package.json` so `npx cek-bocor` works after npm publish.
+
+### Docs
+- Updated README with npm install instructions.
+
 ## [2.1.0] - 2026-12-09
 
 ### Added

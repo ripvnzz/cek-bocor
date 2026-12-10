@@ -1,6 +1,6 @@
 {
   "name": "cek-bocor",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Zero-dependency secret leak scanner and post-quantum cryptography (CycloneDX 1.6 CBOM) inventory tool for CLI, Node.js, GitHub Actions, and the browser.",
   "type": "module",
   "main": "./src/index.js",

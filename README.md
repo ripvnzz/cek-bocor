@@ -25,7 +25,7 @@ Open https://ripvnzz.github.io/cek-bocor/ (or download `index.html` and open it 
 
 ### 2. CLI (Node.js ≥ 20, zero dependencies)
 
-Run directly from a local clone or after publishing to npm:
+Run instantly with npx (no install needed), install globally with `npm i -g cek-bocor`, or run from a local clone:
 
 ```bash
 # Scan for leaked secrets & .env issues (exits 1 if any Bahaya leak is found)
